@@ -19,3 +19,63 @@ The hub must cancel only the observed plan ID while it is pending and the desire
 ## Alternatives
 
 Ignoring the open plan lets a pending deployment undo the revert. An agent-side check of the desired version alone leaves a race between checking and starting. Interrupting a running deployment would require a safe rollback protocol.
+
+Pull new image
+    │
+    ├── Failed → Return failure
+    │
+    ▼
+Stop old service
+    │
+    ▼
+Start new image
+    │
+    ▼
+Check health until timeout
+    │
+    ├── Healthy → Return success
+    │
+    └── Unhealthy
+            │
+            ▼
+       Stop new service
+            │
+            ▼
+       Start old image
+            │
+            ▼
+       Verify rollback
+
+             ApplyPlan()
+                  │
+            Runtime interface
+             /           \
+    DockerRuntime      FakeRuntime
+          │                  │
+     Real Docker       Unit tests
+
+     Pull new image
+    │
+    ├── Failed → Return failure
+    │
+    ▼
+Stop old service
+    │
+    ▼
+Start new image
+    │
+    ▼
+Check health until timeout
+    │
+    ├── Healthy → Return success
+    │
+    └── Unhealthy
+            │
+            ▼
+       Stop new service
+            │
+            ▼
+       Start old image
+            │
+            ▼
+       Verify rollback

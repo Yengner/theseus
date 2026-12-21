@@ -2,6 +2,7 @@ package planner
 
 import "testing"
 
+// TestDecide checks planner decisions for different reports and open plans.
 func TestDecide(t *testing.T) {
 	tests := []struct {
 		name     string
