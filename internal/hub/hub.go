@@ -72,13 +72,14 @@ func (h *Hub) Heartbeat(service string, reported planner.State) *planner.Plan {
 
 }
 
+var ErrPlanNotOpen = errors.New("plan is not open")
+
 // Finish records how a plan ended.
 func (h *Hub) Finish(service, planID string, status agent.Status) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
 	p := h.open[service]
-	var ErrPlanNotOpen = errors.New("plan is not open")
 	if p == nil || p.ID != planID {
 		return fmt.Errorf("%w: %s for %s", ErrPlanNotOpen, planID, service)
 	}
