@@ -45,11 +45,14 @@ func (f *fakeRuntime) Start(ctx context.Context, service, image string) error {
 	return nil
 }
 
-// fakeHealth always gives the same answer.
-type fakeHealth struct{ healthy bool }
+// fakeHealth reports health for the currently running image.
+type fakeHealth struct {
+	rt      *fakeRuntime
+	healthy map[string]bool // image -> healthy?
+}
 
 func (h fakeHealth) Healthy(ctx context.Context, service string) bool {
-	return h.healthy
+	return h.healthy[h.rt.running]
 }
 
 func TestApplyPlan(t *testing.T) {
@@ -60,14 +63,15 @@ func TestApplyPlan(t *testing.T) {
 		running   string
 		pullErr   error
 		startErr  map[string]error
-		healthy   bool
+		healthy   map[string]bool
 		from, to  string
 		want      Status
 		wantCalls []string
 	}{
 		{
 			name:    "new version becomes healthy",
-			running: "a", from: "a", to: "b", healthy: true,
+			running: "a", from: "a", to: "b",
+			healthy:   map[string]bool{"b": true},
 			want:      Succeeded,
 			wantCalls: []string{"pull b", "running", "stop", "start b"},
 		},
@@ -85,7 +89,8 @@ func TestApplyPlan(t *testing.T) {
 		},
 		{
 			name:    "new version never healthy, rolls back",
-			running: "a", from: "a", to: "b", healthy: false,
+			running: "a", from: "a", to: "b",
+			healthy:   map[string]bool{"a": true, "b": false},
 			want:      RolledBack,
 			wantCalls: []string{"pull b", "running", "stop", "start b", "stop", "start a"},
 		},
@@ -93,15 +98,31 @@ func TestApplyPlan(t *testing.T) {
 			name:    "new version fails to start, rolls back",
 			running: "a", from: "a", to: "b",
 			startErr:  map[string]error{"b": boom},
+			healthy:   map[string]bool{"a": true},
 			want:      RolledBack,
 			wantCalls: []string{"pull b", "running", "stop", "start b", "stop", "start a"},
 		},
 		{
-			name:    "rollback also fails",
-			running: "a", from: "a", to: "b", healthy: false,
+			name:    "previous image fails to start during rollback",
+			running: "a", from: "a", to: "b",
+			healthy:   map[string]bool{"b": false},
 			startErr:  map[string]error{"a": boom},
 			want:      Failed,
 			wantCalls: []string{"pull b", "running", "stop", "start b", "stop", "start a"},
+		},
+		{
+			name:    "previous image starts but remains unhealthy during rollback",
+			running: "a", from: "a", to: "b",
+			healthy:   map[string]bool{"a": false, "b": false},
+			want:      Failed,
+			wantCalls: []string{"pull b", "running", "stop", "start b", "stop", "start a"},
+		},
+		{
+			name:      "first deploy starts without stopping a container",
+			to:        "b",
+			healthy:   map[string]bool{"b": true},
+			want:      Succeeded,
+			wantCalls: []string{"pull b", "running", "start b"},
 		},
 		{
 			name:    "something else is running, plan refused",
@@ -111,7 +132,8 @@ func TestApplyPlan(t *testing.T) {
 		},
 		{
 			name:    "first deploy fails, nothing to roll back to",
-			running: "", from: "", to: "b", healthy: false,
+			running: "", from: "", to: "b",
+			healthy:   map[string]bool{"b": false},
 			want:      Failed,
 			wantCalls: []string{"pull b", "running", "start b", "stop"},
 		},
@@ -120,7 +142,7 @@ func TestApplyPlan(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rt := &fakeRuntime{running: tt.running, pullErr: tt.pullErr, startErr: tt.startErr}
-			hc := fakeHealth{healthy: tt.healthy}
+			hc := fakeHealth{rt: rt, healthy: tt.healthy}
 
 			got := ApplyPlan(context.Background(), rt, hc, "api", tt.from, tt.to, 10*time.Millisecond)
 

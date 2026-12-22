@@ -35,6 +35,20 @@ const (
 	Failed
 )
 
+// String returns the human-readable deployment status.
+func (s Status) String() string {
+	switch s {
+	case Succeeded:
+		return "succeeded"
+	case RolledBack:
+		return "rolled_back"
+	case Failed:
+		return "failed"
+	default:
+		return "unknown"
+	}
+}
+
 // Result records the outcome of applying a plan.
 type Result struct {
 	// Status describes the outcome of a deployment attempt.
@@ -89,15 +103,15 @@ func ApplyPlan(ctx context.Context, rt Runtime, hc HealthChecker, service,
 
 	// Start the new container
 	if err := rt.Start(ctx, service, to); err != nil {
-		return rollback(ctx, rt, service, from, "failed to start new container: "+err.Error())
+		return rollback(ctx, rt, hc, service, from, "failed to start new container: "+err.Error(), timeout)
 	}
 	if waitHealthy(ctx, hc, service, timeout) {
 		return Result{Status: Succeeded, Reason: "new container is healthy"}
 	}
 	if err := ctx.Err(); err != nil {
-		return rollback(ctx, rt, service, from, "health check interrupted: "+err.Error())
+		return rollback(ctx, rt, hc, service, from, "health check interrupted: "+err.Error(), timeout)
 	}
-	return rollback(ctx, rt, service, from, "health check timed out")
+	return rollback(ctx, rt, hc, service, from, "health check timed out", timeout)
 }
 
 // waitHealthy checks immediately, then once per second until the deadline.
@@ -121,8 +135,8 @@ func waitHealthy(ctx context.Context, hc HealthChecker, service string, timeout 
 }
 
 // rollback makes one bounded recovery attempt even if shutdown canceled the plan.
-func rollback(ctx context.Context, rt Runtime, service, from, why string) Result {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+func rollback(ctx context.Context, rt Runtime, hc HealthChecker, service, from, why string, timeout time.Duration) Result {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second+timeout)
 	defer cancel()
 
 	// A failed start may have left no container to stop. Still try to restore from.
@@ -138,5 +152,10 @@ func rollback(ctx context.Context, rt Runtime, service, from, why string) Result
 	if err := rt.Start(ctx, service, from); err != nil {
 		return Result{Status: Failed, Reason: why + "; failed to restore " + from + ": " + err.Error()}
 	}
+
+	if !waitHealthy(ctx, hc, service, timeout) {
+		return Result{Status: Failed, Reason: why + "; restored " + from + " but it is not healthy"}
+	}
+
 	return Result{Status: RolledBack, Reason: why + "; restored " + from}
 }
