@@ -30,7 +30,11 @@ func (h *Hub) handleDesired(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	service := r.PathValue("service")
-	h.SetDesired(service, in.Image)
+	if err := h.SetDesired(service, in.Image); err != nil {
+		serverError(w, err)
+		return
+	}
+
 	log.Printf("%s: desired is now %s", service, in.Image)
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -42,8 +46,14 @@ func (h *Hub) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 	}
 	service := r.PathValue("service")
 
+	p, err := h.Heartbeat(service, planner.State{Digest: in.Image, Healthy: in.Healthy})
+
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+
 	var out api.HeartbeatReply
-	p := h.Heartbeat(service, planner.State{Digest: in.Image, Healthy: in.Healthy})
 	if p != nil {
 		out.Plan = &api.Plan{ID: p.ID, From: p.From, To: p.To}
 		log.Printf("%s: sent plan %s, %q to %q", service, p.ID, p.From, p.To)
@@ -74,13 +84,13 @@ func (h *Hub) handleResult(w http.ResponseWriter, r *http.Request) {
 	}
 
 	service, id := r.PathValue("service"), r.PathValue("id")
-	err := h.Finish(service, id, status)
+	err := h.Finish(service, id, status, in.Reason)
 	if errors.Is(err, ErrPlanNotOpen) {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
 	if err != nil {
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		serverError(w, err)
 		return
 	}
 	log.Printf("%s: plan %s %s: %s", service, id, in.Status, in.Reason)
@@ -95,4 +105,10 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 		return false
 	}
 	return true
+}
+
+// serverError logs the real problem and tells the caller only that one happened.
+func serverError(w http.ResponseWriter, err error) {
+	log.Printf("error: %v", err)
+	http.Error(w, "internal error", http.StatusInternalServerError)
 }

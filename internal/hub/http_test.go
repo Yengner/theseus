@@ -8,7 +8,7 @@ import (
 )
 
 func TestHTTPDeploy(t *testing.T) {
-	handler := New().Handler()
+	handler := newHub(t).Handler()
 
 	// Each step runs in order against the same hub.
 	steps := []struct {
@@ -18,13 +18,13 @@ func TestHTTPDeploy(t *testing.T) {
 	}{
 		{"ask for b", "PUT", "/v1/services/web/desired", `{"image":"b"}`, 204, ""},
 		{"agent gets a plan", "POST", "/v1/services/web/heartbeat", `{"image":"a","healthy":true}`, 200,
-			`{"plan":{"id":"p1","from":"a","to":"b"}}`},
-		{"agent reports success", "POST", "/v1/services/web/plans/p1/result", `{"status":"succeeded"}`, 204, ""},
-		{"agent repeats itself", "POST", "/v1/services/web/plans/p1/result", `{"status":"succeeded"}`, 409, "plan is not open"},
+			`{"plan":{"id":"1","from":"a","to":"b"}}`},
+		{"agent reports success", "POST", "/v1/services/web/plans/1/result", `{"status":"succeeded"}`, 204, ""},
+		{"agent repeats itself", "POST", "/v1/services/web/plans/1/result", `{"status":"succeeded"}`, 409, "plan is not open"},
 		{"nothing left to do", "POST", "/v1/services/web/heartbeat", `{"image":"b","healthy":true}`, 200, `{"plan":null}`},
 		{"empty image", "PUT", "/v1/services/web/desired", `{}`, 400, "image is required"},
 		{"broken JSON", "POST", "/v1/services/web/heartbeat", `{`, 400, "invalid JSON"},
-		{"unknown status", "POST", "/v1/services/web/plans/p1/result", `{"status":"meh"}`, 400, "unknown status"},
+		{"unknown status", "POST", "/v1/services/web/plans/1/result", `{"status":"meh"}`, 400, "unknown status"},
 	}
 
 	for _, s := range steps {

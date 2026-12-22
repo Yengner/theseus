@@ -1,22 +1,60 @@
 package hub
 
 import (
+	"errors"
+	"path/filepath"
 	"testing"
 
 	"github.com/Yengner/mini-apollo/internal/agent"
 	"github.com/Yengner/mini-apollo/internal/planner"
 )
 
-func running(image string) planner.State {
-	return planner.State{Digest: image, Healthy: true}
+func openHub(t *testing.T, path string) *Hub {
+	t.Helper()
+	h, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { h.Close() })
+	return h
+}
+
+// newHub returns a hub with its own empty database.
+func newHub(t *testing.T) *Hub {
+	t.Helper()
+	return openHub(t, filepath.Join(t.TempDir(), "test.db"))
+}
+
+func want(t *testing.T, h *Hub, image string) {
+	t.Helper()
+	if err := h.SetDesired("web", image); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// checkIn reports that image is running and returns the hub's plan.
+func checkIn(t *testing.T, h *Hub, image string) *planner.Plan {
+	t.Helper()
+	p, err := h.Heartbeat("web", planner.State{Digest: image, Healthy: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func finish(t *testing.T, h *Hub, p *planner.Plan, s agent.Status) {
+	t.Helper()
+	if err := h.Finish("web", p.ID, s, "test"); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // startPlan returns a hub that just handed out a plan from a to b.
 func startPlan(t *testing.T) (*Hub, *planner.Plan) {
 	t.Helper()
-	h := New()
-	h.SetDesired("web", "b")
-	p := h.Heartbeat("web", running("a"))
+	h := newHub(t)
+	want(t, h, "b")
+	p := checkIn(t, h, "a")
 	if p == nil || p.From != "a" || p.To != "b" {
 		t.Fatalf("plan = %+v, want a to b", p)
 	}
@@ -24,24 +62,22 @@ func startPlan(t *testing.T) (*Hub, *planner.Plan) {
 }
 
 func TestNoPlanWhenNothingIsWanted(t *testing.T) {
-	if p := New().Heartbeat("web", running("a")); p != nil {
+	if p := checkIn(t, newHub(t), "a"); p != nil {
 		t.Errorf("plan = %+v, want nil", p)
 	}
 }
 
 func TestSuccessStopsTheLoop(t *testing.T) {
 	h, p := startPlan(t)
-	if err := h.Finish("web", p.ID, agent.Succeeded); err != nil {
-		t.Fatal(err)
-	}
-	if again := h.Heartbeat("web", running("b")); again != nil {
+	finish(t, h, p, agent.Succeeded)
+	if again := checkIn(t, h, "b"); again != nil {
 		t.Errorf("plan = %+v, want nil", again)
 	}
 }
 
 func TestLostPlanIsSentAgain(t *testing.T) {
 	h, p := startPlan(t)
-	again := h.Heartbeat("web", running("a"))
+	again := checkIn(t, h, "a")
 	if again == nil || again.ID != p.ID {
 		t.Errorf("plan = %+v, want %s again", again, p.ID)
 	}
@@ -49,34 +85,28 @@ func TestLostPlanIsSentAgain(t *testing.T) {
 
 func TestRollbackIsNotRetried(t *testing.T) {
 	h, p := startPlan(t)
-	if err := h.Finish("web", p.ID, agent.RolledBack); err != nil {
-		t.Fatal(err)
+	finish(t, h, p, agent.RolledBack)
+	if got, err := h.Desired("web"); got != "a" || err != nil {
+		t.Errorf("desired = %q, %v, want a", got, err)
 	}
-	if got := h.Desired("web"); got != "a" {
-		t.Errorf("desired = %q, want a", got)
-	}
-	if again := h.Heartbeat("web", running("a")); again != nil {
+	if again := checkIn(t, h, "a"); again != nil {
 		t.Errorf("plan = %+v, want nil", again)
 	}
 }
 
 func TestFailureWaitsForAPerson(t *testing.T) {
 	h, p := startPlan(t)
-	if err := h.Finish("web", p.ID, agent.Failed); err != nil {
-		t.Fatal(err)
-	}
-	if again := h.Heartbeat("web", running("")); again != nil {
+	finish(t, h, p, agent.Failed)
+	if again := checkIn(t, h, ""); again != nil {
 		t.Errorf("plan = %+v, want nil", again)
 	}
 }
 
 func TestNewerRequestSurvivesARollback(t *testing.T) {
 	h, p := startPlan(t)
-	h.SetDesired("web", "c")
-	if err := h.Finish("web", p.ID, agent.RolledBack); err != nil {
-		t.Fatal(err)
-	}
-	next := h.Heartbeat("web", running("a"))
+	want(t, h, "c")
+	finish(t, h, p, agent.RolledBack)
+	next := checkIn(t, h, "a")
 	if next == nil || next.To != "c" {
 		t.Errorf("plan = %+v, want a plan to c", next)
 	}
@@ -84,22 +114,41 @@ func TestNewerRequestSurvivesARollback(t *testing.T) {
 
 func TestCrashAfterUpgradeClosesThePlan(t *testing.T) {
 	h, p := startPlan(t)
-	if again := h.Heartbeat("web", running("b")); again != nil {
+	if again := checkIn(t, h, "b"); again != nil {
 		t.Errorf("plan = %+v, want nil", again)
 	}
-	if err := h.Finish("web", p.ID, agent.Succeeded); err == nil {
-		t.Error("Finish on a closed plan should return an error")
+	if err := h.Finish("web", p.ID, agent.Succeeded, ""); !errors.Is(err, ErrPlanNotOpen) {
+		t.Errorf("err = %v, want ErrPlanNotOpen", err)
 	}
 }
 
 func TestRevertCancelsThePlan(t *testing.T) {
 	h, p := startPlan(t)
-	h.SetDesired("web", "a") // changed my mind
-
-	if again := h.Heartbeat("web", running("a")); again != nil {
+	want(t, h, "a") // changed my mind
+	if again := checkIn(t, h, "a"); again != nil {
 		t.Errorf("plan = %+v, want nil", again)
 	}
-	if err := h.Finish("web", p.ID, agent.Succeeded); err == nil {
-		t.Error("Finish on a cancelled plan should return an error")
+	if err := h.Finish("web", p.ID, agent.Succeeded, ""); !errors.Is(err, ErrPlanNotOpen) {
+		t.Errorf("err = %v, want ErrPlanNotOpen", err)
+	}
+}
+
+func TestHubRemembersAfterARestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.db")
+	h := openHub(t, path)
+	want(t, h, "b")
+	first := checkIn(t, h, "a")
+	h.Close()
+
+	h = openHub(t, path) // same file, new hub
+	again := checkIn(t, h, "a")
+	if again == nil || again.ID != first.ID {
+		t.Fatalf("plan = %+v, want %s again", again, first.ID)
+	}
+	finish(t, h, again, agent.Succeeded)
+
+	want(t, h, "c")
+	if next := checkIn(t, h, "b"); next == nil || next.ID == first.ID {
+		t.Errorf("plan = %+v, want a new ID", next)
 	}
 }

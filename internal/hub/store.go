@@ -1,0 +1,64 @@
+package hub
+
+import (
+	"database/sql"
+	"fmt"
+
+	_ "github.com/mattn/go-sqlite3" // registers the "sqlite3" driver
+)
+
+const schema = `
+CREATE TABLE IF NOT EXISTS desired (
+	service TEXT PRIMARY KEY,
+	image	TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS plans (
+	id         INTEGER PRIMARY KEY AUTOINCREMENT,
+	service    TEXT NOT NULL,
+	from_image TEXT NOT NULL,
+	to_image   TEXT NOT NULL,
+	status     TEXT NOT NULL DEFAULT 'open'
+		CHECK (status IN ('open', 'succeeded', 'rolled_back', 'failed', 'cancelled')),
+	reason     TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_plan
+	ON plans (service) WHERE status = 'open';
+`
+
+// Open opens the hub's database file, creating it if needed
+func Open(path string) (*Hub, error) {
+	// _busy_timeout: wait up to 5 seconds if another program is using the file
+	// _txlock=immediate: take the write lock when a transaction starts.
+	db, err := sql.Open("sqlite3", "file:"+path+"?_busy_timeout=5000&_txlock=immediate")
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+
+	if _, err := db.Exec(schema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("set up %s: %w", path, err)
+	}
+	return &Hub{db: db}, nil
+}
+
+// Close the database file.
+func (h *Hub) Close() error {
+	return h.db.Close()
+}
+
+// inTx fn in a transaction: every change is saved, or none are
+func (h *Hub) inTx(fn func(tx *sql.Tx) error) error {
+	tx, err := h.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := fn(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
