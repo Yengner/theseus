@@ -77,16 +77,58 @@ func (c *Client) Report(ctx context.Context, service, planID string, res agent.R
 	}
 }
 
+// Deploy asks the hub to run image for service.
+func (c *Client) Deploy(ctx context.Context, service, image string) error {
+	path := "/v1/services/" + url.PathEscape(service) + "/desired"
+	resp, err := c.send(ctx, http.MethodPut, path, Desired{Image: image})
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		return replyError(resp)
+	}
+	return nil
+}
+
+// Status returns what the hub knows about service.
+func (c *Client) Status(ctx context.Context, service string) (*ServiceStatus, error) {
+	resp, err := c.send(ctx, http.MethodGet, "/v1/services/"+url.PathEscape(service), nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, replyError(resp)
+	}
+	var st ServiceStatus
+	if err := json.NewDecoder(resp.Body).Decode(&st); err != nil {
+		return nil, fmt.Errorf("read hub reply: %w", err)
+	}
+	return &st, nil
+}
+
 func (c *Client) post(ctx context.Context, path string, body any) (*http.Response, error) {
-	data, err := json.Marshal(body)
+	return c.send(ctx, http.MethodPost, path, body)
+}
+
+// send makes one request. A nil body sends none.
+func (c *Client) send(ctx context.Context, method, path string, body any) (*http.Response, error) {
+	var r io.Reader
+	if body != nil {
+		data, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		r = bytes.NewReader(data)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, r)
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+path, bytes.NewReader(data))
-	if err != nil {
-		return nil, err
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
-	req.Header.Set("Content-Type", "application/json")
 	return c.http.Do(req)
 }
 

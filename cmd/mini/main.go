@@ -1,0 +1,103 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/Yengner/mini-apollo/internal/api"
+)
+
+const usage = `usage:
+  mini deploy <service> <image>   set the version that should run
+  mini status <service>           show what's wanted, what's running, and recent plans
+
+Set MINI_HUB to use a hub other than http://127.0.0.1:7070.`
+
+func main() {
+	if err := run(os.Args[1:], os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, "mini:", err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string, out io.Writer) error {
+	hubURL := os.Getenv("MINI_HUB")
+	if hubURL == "" {
+		hubURL = "http://127.0.0.1:7070"
+	}
+	client := api.NewClient(hubURL)
+	ctx := context.Background()
+
+	switch {
+	case len(args) == 3 && args[0] == "deploy":
+		service, image := args[1], args[2]
+		if err := client.Deploy(ctx, service, image); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "%s should now run %s\ncheck on it with: mini status %s\n", service, image, service)
+		return nil
+
+	case len(args) == 2 && args[0] == "status":
+		st, err := client.Status(ctx, args[1])
+		if err != nil {
+			return err
+		}
+		return printStatus(out, st, time.Now())
+
+	default:
+		return errors.New(usage)
+	}
+}
+
+// printStatus takes the current time so tests can pick one.
+func printStatus(out io.Writer, st *api.ServiceStatus, now time.Time) error {
+	fmt.Fprintf(out, "%s\n  wanted:   %s\n", st.Service, orNothing(st.Desired))
+	if st.LastSeen == nil {
+		fmt.Fprintln(out, "  running:  unknown, the agent has never checked in")
+	} else {
+		fmt.Fprintf(out, "  running:  %s", orNothing(st.Running))
+		if st.Running != "" && st.Healthy {
+			fmt.Fprint(out, ", healthy")
+		} else if st.Running != "" {
+			fmt.Fprint(out, ", NOT healthy")
+		}
+		fmt.Fprintf(out, " (seen %s)\n", ago(*st.LastSeen, now))
+	}
+	if len(st.Plans) == 0 {
+		return nil
+	}
+	if last := st.Plans[0]; last.Status == api.StatusFailed || last.Status == api.StatusRolledBack {
+		fmt.Fprintf(out, "  last try: %s, %s\n", last.To, last.Status)
+	}
+
+	fmt.Fprintln(out)
+	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "PLAN\tFROM\tTO\tSTATUS\tCREATED\tREASON")
+	for _, p := range st.Plans {
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n",
+			p.ID, orNothing(p.From), orNothing(p.To), p.Status, ago(p.CreatedAt, now), oneLine(p.Reason))
+	}
+	return tw.Flush()
+}
+
+func orNothing(image string) string {
+	if image == "" {
+		return "nothing"
+	}
+	return image
+}
+
+func ago(t, now time.Time) string {
+	return now.Sub(t).Round(time.Second).String() + " ago"
+}
+
+// oneLine keeps a long Docker error from breaking the table.
+func oneLine(s string) string {
+	return strings.Join(strings.Fields(s), " ")
+}

@@ -13,6 +13,13 @@ CREATE TABLE IF NOT EXISTS desired (
 	image	TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS reported (
+	service TEXT PRIMARY KEY,
+	image   TEXT NOT NULL,
+	healthy INTEGER NOT NULL,
+	seen_at INTEGER NOT NULL -- seconds since 1970
+);
+
 CREATE TABLE IF NOT EXISTS plans (
 	id         INTEGER PRIMARY KEY AUTOINCREMENT,
 	service    TEXT NOT NULL,

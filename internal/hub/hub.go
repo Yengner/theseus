@@ -42,6 +42,9 @@ func (h *Hub) Desired(service string) (string, error) {
 func (h *Hub) Heartbeat(service string, reported planner.State) (*planner.Plan, error) {
 	var send *planner.Plan
 	err := h.inTx(func(tx *sql.Tx) error {
+		if err := saveReport(tx, service, reported); err != nil {
+			return err
+		}
 		var desired string
 		err := tx.QueryRow(`SELECT image FROM desired WHERE service = ?`, service).Scan(&desired)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -102,12 +105,8 @@ func (h *Hub) Finish(service, planID string, status agent.Status, reason string)
 		if status == agent.Succeeded {
 			return nil
 		}
-		next := "" // failed: hands off until a person picks a version
-		if status == agent.RolledBack {
-			next = from // don't retry the broken version
-		}
-		// If someone asked for another version meanwhile, no row matches and theirs stays.
-		_, err = tx.Exec(`UPDATE desired SET image = ? WHERE service = ? AND image = ?`, next, service, to)
+
+		_, err = tx.Exec(`UPDATE desired SET image = ? WHERE service = ? AND image = ?`, from, service, to)
 		return err
 	})
 }

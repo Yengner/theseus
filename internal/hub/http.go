@@ -17,6 +17,7 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("PUT /v1/services/{service}/desired", h.handleDesired)
 	mux.HandleFunc("POST /v1/services/{service}/heartbeat", h.handleHeartbeat)
 	mux.HandleFunc("POST /v1/services/{service}/plans/{id}/result", h.handleResult)
+	mux.HandleFunc("GET /v1/services/{service}", h.handleStatus)
 	return mux
 }
 
@@ -95,6 +96,18 @@ func (h *Hub) handleResult(w http.ResponseWriter, r *http.Request) {
 	}
 	log.Printf("%s: plan %s %s: %s", service, id, in.Status, in.Reason)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Hub) handleStatus(w http.ResponseWriter, r *http.Request) {
+	st, err := h.Status(r.PathValue("service"))
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(st); err != nil {
+		log.Printf("%s: write status: %v", st.Service, err)
+	}
 }
 
 // readJson decodes the request body into v. On Failure it replies and returns false\

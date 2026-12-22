@@ -94,11 +94,28 @@ func TestRollbackIsNotRetried(t *testing.T) {
 	}
 }
 
-func TestFailureWaitsForAPerson(t *testing.T) {
+func TestFailedDeployKeepsTheOldVersion(t *testing.T) {
+	h, p := startPlan(t)
+	finish(t, h, p, agent.Failed) // for example, the image doesn't exist
+	if got, err := h.Desired("web"); got != "a" || err != nil {
+		t.Errorf("desired = %q, %v, want a", got, err)
+	}
+	if again := checkIn(t, h, "a"); again != nil {
+		t.Errorf("plan = %+v, want nil", again)
+	}
+}
+
+func TestDownServiceGetsOneMoreTry(t *testing.T) {
 	h, p := startPlan(t)
 	finish(t, h, p, agent.Failed)
+
+	retry := checkIn(t, h, "") // nothing is running
+	if retry == nil || retry.From != "" || retry.To != "a" {
+		t.Fatalf("plan = %+v, want nothing to a", retry)
+	}
+	finish(t, h, retry, agent.Failed)
 	if again := checkIn(t, h, ""); again != nil {
-		t.Errorf("plan = %+v, want nil", again)
+		t.Errorf("plan = %+v, want nil, a person has to step in", again)
 	}
 }
 
