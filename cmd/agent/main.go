@@ -1,4 +1,4 @@
-package main 
+package main
 
 import (
 	"context"
@@ -11,7 +11,6 @@ import (
 	"github.com/Yengner/mini-apollo/internal/agent"
 	"github.com/Yengner/mini-apollo/internal/docker"
 	"github.com/Yengner/mini-apollo/internal/health"
-
 )
 
 func main() {
