@@ -3,3 +3,7 @@
 .env
 coverage.out
 c.out
+bin/
+*.db
+*.db-*
+.DS_Store

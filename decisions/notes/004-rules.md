@@ -1,0 +1,1 @@
+Rules: keep what you want, what's running, and what happened separate. Mixing them up is how a display choice turns into an endless deploy loop.

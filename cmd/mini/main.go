@@ -14,8 +14,10 @@ import (
 )
 
 const usage = `usage:
-  mini deploy <service> <image>   set the version that should run
-  mini status <service>           show what's wanted, what's running, and recent plans
+	mini deploy <service> <image>   set the version that should run
+	mini status <service>           show what's wanted, what's running, and recent plans
+	mini fingerprint [commit]       show a code for each feature in mini.yaml
+	mini changed <old> [new]        show which features changed between two commits
 
 Set MINI_HUB to use a hub other than http://127.0.0.1:7070.`
 
@@ -50,6 +52,14 @@ func run(args []string, out io.Writer) error {
 		}
 		return printStatus(out, st, time.Now())
 
+	case len(args) == 1 && args[0] == "fingerprint":
+		return printFingerprints(ctx, out, "HEAD")
+	case len(args) == 2 && args[0] == "fingerprint":
+		return printFingerprints(ctx, out, args[1])
+	case len(args) == 2 && args[0] == "changed":
+		return printChanged(ctx, out, args[1], "HEAD")
+	case len(args) == 3 && args[0] == "changed":
+		return printChanged(ctx, out, args[1], args[2])
 	default:
 		return errors.New(usage)
 	}
