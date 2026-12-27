@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"strings"
 	"errors"
+	"context"
+	"github.com/Yengner/mini-apollo/internal/health"
 )
 
 // pinned lists the addresses that go to the old version.
@@ -66,19 +68,33 @@ func withFallback(first *httputil.ReverseProxy, second http.Handler) http.Handle
 }
 
 func main() {
-	newApp := proxyTo("new", "http://127.0.0.1:3001")
-	oldApp := proxyTo("old", "http://127.0.0.1:3002")
+	newProxy := proxyTo("new", "http://127.0.0.1:3001")
+	oldProxy := proxyTo("old", "http://127.0.0.1:3002")
+	files := withFallback(newProxy, oldProxy)
 
-	files := withFallback(newApp, oldApp)
+	newApp := &version{name: "new", handler: newProxy}
+	oldApp := &version{name: "old", handler: oldProxy}
 
+	ctx := context.Background()
+	hc := health.New(map[string]string{
+		"new": "http://127.0.0.1:3001/login",
+		"old": "http://127.0.0.1:3002/login",
+	})
+
+	for _, v := range []*version{newApp, oldApp} {
+		v.check(ctx, hc)
+		go v.watch(ctx, hc)
+	}
+	
 	router := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		v := choose(r.URL.Path, newApp, oldApp)
 		switch {
-		case usesOld(r.URL.Path):
-			oldApp.ServeHTTP(w, r)
-		case strings.HasPrefix(r.URL.Path, "/_next/static/"):
+		case v == nil:
+			http.Error(w, "This page is down for a moment. Please try again soon.", http.StatusServiceUnavailable)
+		case v == newApp && strings.HasPrefix(r.URL.Path, "/_next/static/"):
 			files.ServeHTTP(w, r)
 		default:
-			newApp.ServeHTTP(w, r)
+			v.handler.ServeHTTP(w, r)
 		}
 	})
 
