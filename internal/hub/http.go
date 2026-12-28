@@ -6,9 +6,9 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/Yengner/mini-apollo/internal/agent"
-	"github.com/Yengner/mini-apollo/internal/api"
-	"github.com/Yengner/mini-apollo/internal/planner"
+	"github.com/Yengner/theseus/internal/agent"
+	"github.com/Yengner/theseus/internal/api"
+	"github.com/Yengner/theseus/internal/planner"
 )
 
 // Handler exposes the hub over HTTP.

@@ -3,7 +3,7 @@ package hub
 import (
 	"testing"
 
-	"github.com/Yengner/mini-apollo/internal/agent"
+	"github.com/Yengner/theseus/internal/agent"
 )
 
 func TestStatus(t *testing.T) {

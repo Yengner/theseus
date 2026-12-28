@@ -7,7 +7,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/Yengner/mini-apollo/internal/api"
+	"github.com/Yengner/theseus/internal/api"
 )
 
 func (h *Hub) handlePins(w http.ResponseWriter, r *http.Request) {

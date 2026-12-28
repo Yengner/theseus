@@ -10,28 +10,28 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/Yengner/mini-apollo/internal/api"
+	"github.com/Yengner/theseus/internal/api"
 )
 
 const usage = `usage:
-	mini deploy <service> <image>   set the version that should run
-	mini status <service>           show what's wanted, what's running, and recent plans
-	mini fingerprint [commit]       show a code for each feature in mini.yaml
-	mini changed <old> [new]        show which features changed between two commits
-	mini pin <service> <path> <reason>    send a path to the old version
-	mini unpin <service> <path> <reason>  send it back to the new version
-	mini pins <service>             list what is on the old version
-Set MINI_HUB to use a hub other than http://127.0.0.1:7070.`
+	theseus deploy <service> <image>   set the version that should run
+	theseus status <service>           show what's wanted, what's running, and recent plans
+	theseus fingerprint [commit]       show a code for each feature in theseus.yaml
+	theseus changed <old> [new]        show which features changed between two commits
+	theseus pin <service> <path> <reason>    send a path to the old version
+	theseus unpin <service> <path> <reason>  send it back to the new version
+	theseus pins <service>             list what is on the old version
+Set THESEUS_HUB to use a hub other than http://127.0.0.1:7070.`
 
 func main() {
 	if err := run(os.Args[1:], os.Stdout); err != nil {
-		fmt.Fprintln(os.Stderr, "mini:", err)
+		fmt.Fprintln(os.Stderr, "theseus:", err)
 		os.Exit(1)
 	}
 }
 
 func run(args []string, out io.Writer) error {
-	hubURL := os.Getenv("MINI_HUB")
+	hubURL := os.Getenv("THESEUS_HUB")
 	if hubURL == "" {
 		hubURL = "http://127.0.0.1:7070"
 	}
@@ -64,7 +64,7 @@ func run(args []string, out io.Writer) error {
 		if err := client.Deploy(ctx, service, image); err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "%s should now run %s\ncheck on it with: mini status %s\n", service, image, service)
+		fmt.Fprintf(out, "%s should now run %s\ncheck on it with: theseus status %s\n", service, image, service)
 		return nil
 
 	case len(args) == 2 && args[0] == "status":

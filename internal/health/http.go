@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/Yengner/mini-apollo/internal/agent"
+	"github.com/Yengner/theseus/internal/agent"
 )
 
 // HTTP marks a service healthy when its URL answers with a 2xx status code.

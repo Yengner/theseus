@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Yengner/mini-apollo/internal/agent"
+	"github.com/Yengner/theseus/internal/agent"
 )
 
 // Client is the agent's connection to the hub.

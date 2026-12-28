@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Yengner/mini-apollo/internal/api"
+	"github.com/Yengner/theseus/internal/api"
 )
 
 func TestPinsSurviveAHubCrash(t *testing.T) {

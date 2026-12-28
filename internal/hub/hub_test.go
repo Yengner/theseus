@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Yengner/mini-apollo/internal/agent"
-	"github.com/Yengner/mini-apollo/internal/planner"
+	"github.com/Yengner/theseus/internal/agent"
+	"github.com/Yengner/theseus/internal/planner"
 )
 
 func openHub(t *testing.T, path string) *Hub {

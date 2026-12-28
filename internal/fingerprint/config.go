@@ -8,7 +8,7 @@ import (
 	"github.com/goccy/go-yaml"
 )
 
-// Config is the contents of mini.yaml.
+// Config is the contents of theseus.yaml.
 type Config struct {
 	App      string             `yaml:"app"`
 	Aliases  map[string]string  `yaml:"aliases"` // import prefix -> folder, like "@/" -> "src/"
@@ -21,7 +21,7 @@ type Feature struct {
 	Entry []string `yaml:"entry"`
 }
 
-// LoadConfig reads mini.yaml.
+// LoadConfig reads theseus.yaml.
 func LoadConfig(path string) (*Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {

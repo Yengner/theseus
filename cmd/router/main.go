@@ -3,8 +3,8 @@ package main
 import (
 	"context"
 	"errors"
-	"github.com/Yengner/mini-apollo/internal/api"
-	"github.com/Yengner/mini-apollo/internal/health"
+	"github.com/Yengner/theseus/internal/api"
+	"github.com/Yengner/theseus/internal/health"
 	"log"
 	"net/http"
 	"net/http/httputil"
@@ -25,7 +25,7 @@ func proxyTo(name, addr string) *httputil.ReverseProxy {
 			r.Out.Host = r.In.Host
 		},
 		ModifyResponse: func(res *http.Response) error {
-			res.Header.Set("X-Mini-Version", name)
+			res.Header.Set("X-Theseus-Version", name)
 			return nil
 		},
 	}
@@ -75,7 +75,7 @@ func main() {
 	}
 
 	// pinned lists the addresses that go to the old version.
-	pins := &pinList{file: ".mini/pins.json"}
+	pins := &pinList{file: ".theseus/pins.json"}
 	hub := api.NewClient("http://127.0.0.1:7070")
 	if err := pins.refresh(ctx, hub, "deepvisor"); err != nil {
 		log.Println("hub:", err)

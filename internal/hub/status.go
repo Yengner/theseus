@@ -5,8 +5,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/Yengner/mini-apollo/internal/api"
-	"github.com/Yengner/mini-apollo/internal/planner"
+	"github.com/Yengner/theseus/internal/api"
+	"github.com/Yengner/theseus/internal/planner"
 )
 
 // saveReport remembers the agent's latest check-in.

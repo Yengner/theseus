@@ -1,4 +1,4 @@
-module github.com/Yengner/mini-apollo
+module github.com/Yengner/theseus
 
 go 1.27.5
 

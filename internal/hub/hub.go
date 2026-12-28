@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/Yengner/mini-apollo/internal/agent"
-	"github.com/Yengner/mini-apollo/internal/planner"
+	"github.com/Yengner/theseus/internal/agent"
+	"github.com/Yengner/theseus/internal/planner"
 )
 
 // Hub remembers what should run and hands plans to the agent.

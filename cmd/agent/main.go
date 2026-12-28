@@ -9,10 +9,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Yengner/mini-apollo/internal/agent"
-	"github.com/Yengner/mini-apollo/internal/api"
-	"github.com/Yengner/mini-apollo/internal/docker"
-	"github.com/Yengner/mini-apollo/internal/health"
+	"github.com/Yengner/theseus/internal/agent"
+	"github.com/Yengner/theseus/internal/api"
+	"github.com/Yengner/theseus/internal/docker"
+	"github.com/Yengner/theseus/internal/health"
 )
 
 func main() {

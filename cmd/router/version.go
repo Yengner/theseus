@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Yengner/mini-apollo/internal/health"
+	"github.com/Yengner/theseus/internal/health"
 )
 
 // version is one running copy of the app.

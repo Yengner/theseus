@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Yengner/mini-apollo/internal/api"
+	"github.com/Yengner/theseus/internal/api"
 )
 
 // pinList is the router's own copy of what goes to the old version.

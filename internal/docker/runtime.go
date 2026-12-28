@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Yengner/mini-apollo/internal/agent"
+	"github.com/Yengner/theseus/internal/agent"
 )
 
-// Runtime runs each service as one Docker container names "mini-<service>"
+// Runtime runs each service as one Docker container names "theseus-<service>"
 type Runtime struct {
 	Ports map[string]string // service -> "8080:80" (host:container)
 }
@@ -21,8 +21,8 @@ type Runtime struct {
 var _ agent.Runtime = (*Runtime)(nil)
 
 const (
-	serviceLabel = "mini.service"
-	imageLabel   = "mini.image"
+	serviceLabel = "theseus.service"
+	imageLabel   = "theseus.image"
 )
 
 // `Pull` downloads an image so a later start does not have to
@@ -84,7 +84,7 @@ func (r *Runtime) Start(ctx context.Context, service, image string) error {
 
 // containerName returns the name of the container for a service.
 func containerName(service string) string {
-	return "mini-" + service + "-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	return "theseus-" + service + "-" + strconv.FormatInt(time.Now().UnixNano(), 36)
 }
 
 // `run` exectues a docker command and returned its trimmed outputs.

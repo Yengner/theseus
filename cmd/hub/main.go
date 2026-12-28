@@ -6,12 +6,12 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/Yengner/mini-apollo/internal/hub"
+	"github.com/Yengner/theseus/internal/hub"
 )
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:7070", "address to listen on")
-	dbPath := flag.String("db", "mini.db", "database file")
+	dbPath := flag.String("db", "theseus.db", "database file")
 	flag.Parse()
 
 	h, err := hub.Open(*dbPath)

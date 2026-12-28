@@ -9,11 +9,11 @@ import (
 	"slices"
 	"text/tabwriter"
 
-	"github.com/Yengner/mini-apollo/internal/fingerprint"
-	"github.com/Yengner/mini-apollo/internal/gitrepo"
+	"github.com/Yengner/theseus/internal/fingerprint"
+	"github.com/Yengner/theseus/internal/gitrepo"
 )
 
-// project is the repo in the current folder and its mini.yaml.
+// project is the repo in the current folder and its theseus.yaml.
 type project struct {
 	root string
 	cfg  *fingerprint.Config
@@ -24,7 +24,7 @@ func openProject(ctx context.Context) (*project, error) {
 	if err != nil {
 		return nil, err
 	}
-	cfg, err := fingerprint.LoadConfig(filepath.Join(root, "mini.yaml"))
+	cfg, err := fingerprint.LoadConfig(filepath.Join(root, "theseus.yaml"))
 	if err != nil {
 		return nil, err
 	}
