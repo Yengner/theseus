@@ -51,7 +51,7 @@ func serve(next http.Handler, w http.ResponseWriter, r *http.Request, done func(
 
 // watch looks at the last minute every 10 seconds and reports broken features.
 func (t *tracker) watch(normal float64, broken func(feature, why string)) {
-	for range time.Tick(10 * time.Second) {
+	for range time.Tick(2 * time.Second) {
 		for name := range features {
 			own, others := t.totals(name)
 			if bad, why := judge(own, others, normal); bad {
