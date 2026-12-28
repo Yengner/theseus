@@ -33,6 +33,23 @@ CREATE TABLE IF NOT EXISTS plans (
 
 CREATE UNIQUE INDEX IF NOT EXISTS one_open_plan
 	ON plans (service) WHERE status = 'open';
+
+-- What is rolled back right now.
+CREATE TABLE IF NOT EXISTS pins (
+	service TEXT NOT NULL,
+	path    TEXT NOT NULL,
+	PRIMARY KEY (service, path)
+);
+
+-- Everything that ever happened to a pin. Rows are only added.
+CREATE TABLE IF NOT EXISTS pin_events (
+	id         INTEGER PRIMARY KEY AUTOINCREMENT,
+	service    TEXT NOT NULL,
+	path       TEXT NOT NULL,
+	action     TEXT NOT NULL CHECK (action IN ('pinned', 'unpinned')),
+	reason     TEXT NOT NULL,
+	created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 `
 
 // Open opens the hub's database file, creating it if needed

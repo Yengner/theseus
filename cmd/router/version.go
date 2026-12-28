@@ -32,12 +32,12 @@ func (v *version) watch(ctx context.Context, hc *health.HTTP) {
 	}
 }
 
-// choose picks who answers a path. It returns nil when nobody safe can.
-func choose(path string, newApp, oldApp *version) *version {
+// choose picks who answers. It returns nil when nobody safe can.
+func choose(pinned bool, newApp, oldApp *version) *version {
 	switch {
-	case usesOld(path) && oldApp.up.Load():
+	case pinned && oldApp.up.Load():
 		return oldApp
-	case usesOld(path):
+	case pinned:
 		return nil // the new copy is the one we pinned away from
 	case newApp.up.Load():
 		return newApp

@@ -18,6 +18,8 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/services/{service}/heartbeat", h.handleHeartbeat)
 	mux.HandleFunc("POST /v1/services/{service}/plans/{id}/result", h.handleResult)
 	mux.HandleFunc("GET /v1/services/{service}", h.handleStatus)
+	mux.HandleFunc("GET /v1/services/{service}/pins", h.handlePins)
+	mux.HandleFunc("PUT /v1/services/{service}/pins", h.handleChangePin)
 	return mux
 }
 

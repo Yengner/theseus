@@ -18,7 +18,9 @@ const usage = `usage:
 	mini status <service>           show what's wanted, what's running, and recent plans
 	mini fingerprint [commit]       show a code for each feature in mini.yaml
 	mini changed <old> [new]        show which features changed between two commits
-
+	mini pin <service> <path> <reason>    send a path to the old version
+	mini unpin <service> <path> <reason>  send it back to the new version
+	mini pins <service>             list what is on the old version
 Set MINI_HUB to use a hub other than http://127.0.0.1:7070.`
 
 func main() {
@@ -37,6 +39,26 @@ func run(args []string, out io.Writer) error {
 	ctx := context.Background()
 
 	switch {
+	case len(args) == 4 && (args[0] == "pin" || args[0] == "unpin"):
+		change := api.PinChange{Path: args[2], Pinned: args[0] == "pin", Reason: args[3]}
+		if err := client.ChangePin(ctx, args[1], change); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "%s: %s %sned\n", args[1], args[2], args[0])
+		return nil
+
+	case len(args) == 2 && args[0] == "pins":
+		paths, err := client.Pins(ctx, args[1])
+		if err != nil {
+			return err
+		}
+		if len(paths) == 0 {
+			fmt.Fprintln(out, "nothing is pinned")
+		}
+		for _, p := range paths {
+			fmt.Fprintln(out, p)
+		}
+		return nil
 	case len(args) == 3 && args[0] == "deploy":
 		service, image := args[1], args[2]
 		if err := client.Deploy(ctx, service, image); err != nil {

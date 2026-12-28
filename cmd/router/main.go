@@ -1,28 +1,16 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"github.com/Yengner/mini-apollo/internal/api"
+	"github.com/Yengner/mini-apollo/internal/health"
 	"log"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"strings"
-	"errors"
-	"context"
-	"github.com/Yengner/mini-apollo/internal/health"
 )
-
-// pinned lists the addresses that go to the old version.
-var pinned = []string{"/reports", "/api/reports"}
-
-// usesOld reports whether a path belongs to a pinned feature.
-func usesOld(path string) bool {
-	for _, p := range pinned {
-		if path == p || strings.HasPrefix(path, p+"/") {
-			return true
-		}
-	}
-	return false
-}
 
 // proxyTo returns a handler that forwards requests to one version.
 func proxyTo(name, addr string) *httputil.ReverseProxy {
@@ -85,9 +73,23 @@ func main() {
 		v.check(ctx, hc)
 		go v.watch(ctx, hc)
 	}
-	
+
+	// pinned lists the addresses that go to the old version.
+	pins := &pinList{file: ".mini/pins.json"}
+	hub := api.NewClient("http://127.0.0.1:7070")
+	if err := pins.refresh(ctx, hub, "deepvisor"); err != nil {
+		log.Println("hub:", err)
+		if pins.paths.Load() == nil {
+			if err := pins.load(); err != nil {
+				log.Fatal("no hub and no saved pins, so it isn't safe to start: ", err)
+			}
+			log.Println("using the saved pins")
+		}
+	}
+	go pins.watch(ctx, hub, "deepvisor")
+
 	router := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		v := choose(r.URL.Path, newApp, oldApp)
+		v := choose(pins.usesOld(r.URL.Path), newApp, oldApp)
 		switch {
 		case v == nil:
 			http.Error(w, "This page is down for a moment. Please try again soon.", http.StatusServiceUnavailable)

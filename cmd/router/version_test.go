@@ -5,16 +5,16 @@ import "testing"
 func TestChoose(t *testing.T) {
 	tests := []struct {
 		name         string
-		path         string
+		path         bool
 		newUp, oldUp bool
 		want         string
 	}{
-		{"normal page", "/campaigns", true, true, "new"},
-		{"pinned page", "/reports", true, true, "old"},
-		{"new crashed", "/campaigns", false, true, "old"},
-		{"old crashed, normal page", "/campaigns", true, false, "new"},
-		{"old crashed, pinned page", "/reports", true, false, "nobody"},
-		{"both crashed", "/campaigns", false, false, "nobody"},
+		{"normal page", false, true, true, "new"},
+		{"pinned page", true, true, true, "old"},
+		{"new crashed", false, false, true, "old"},
+		{"old crashed, normal page", false, true, false, "new"},
+		{"old crashed, pinned page", true, true, false, "nobody"},
+		{"both crashed", false, false, false, "nobody"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
