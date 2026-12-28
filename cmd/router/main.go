@@ -88,13 +88,27 @@ func main() {
 	}
 	go pins.watch(ctx, hub, "deepvisor")
 
+	rescues := newRescuer(func(feature, reason string) error {
+		return pins.pinFeature(ctx, hub, "deepvisor", feature, reason)
+	})
+	go rescues.watch()
+
+	visits := newTracker()
+	go visits.watch(0.01, rescues.start) // 1 visit in 100 failing is normal
+
 	router := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		v := choose(pins.usesOld(r.URL.Path), newApp, oldApp)
+		path := r.URL.Path
+		rescued := oldApp.up.Load() && rescues.wantsOld(featureOf(path), r.Method)
+		v := choose(rescued || pins.usesOld(path), newApp, oldApp)
 		switch {
 		case v == nil:
 			http.Error(w, "This page is down for a moment. Please try again soon.", http.StatusServiceUnavailable)
-		case v == newApp && strings.HasPrefix(r.URL.Path, "/_next/static/"):
+		case v == newApp && strings.HasPrefix(path, "/_next/static/"):
 			files.ServeHTTP(w, r)
+		case rescued:
+			serve(v.handler, w, r, rescues.result)
+		case v == newApp:
+			serve(v.handler, w, r, visits.add)
 		default:
 			v.handler.ServeHTTP(w, r)
 		}

@@ -52,7 +52,7 @@ func (p *project) names() []string {
 }
 
 func printFingerprints(ctx context.Context, out io.Writer, ref string) error {
-	// 
+	//
 	p, err := openProject(ctx)
 	if err != nil {
 		return err

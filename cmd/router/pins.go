@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -16,7 +17,8 @@ import (
 
 // pinList is the router's own copy of what goes to the old version.
 type pinList struct {
-	file  string // the last list we got, kept for restarts
+	mu    sync.Mutex // one refresh at a time
+	file  string     // the last list we got, kept for restarts
 	paths atomic.Pointer[[]string]
 }
 
@@ -36,6 +38,8 @@ func (l *pinList) load() error {
 
 // refresh asks the hub for the list. If the hub can't answer, the old list stays.
 func (l *pinList) refresh(ctx context.Context, hub *api.Client, service string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	paths, err := hub.Pins(ctx, service)
 	if err != nil {
 		return err
@@ -80,4 +84,15 @@ func (l *pinList) usesOld(path string) bool {
 		}
 	}
 	return false
+}
+
+// pinFeature pins every address of a feature, so no half gets left behind.
+func (l *pinList) pinFeature(ctx context.Context, hub *api.Client, service, feature, reason string) error {
+	for _, path := range features[feature] {
+		change := api.PinChange{Path: path, Pinned: true, Reason: reason}
+		if err := hub.ChangePin(ctx, service, change); err != nil {
+			return err
+		}
+	}
+	return l.refresh(ctx, hub, service)
 }
