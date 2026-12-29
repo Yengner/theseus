@@ -31,6 +31,7 @@ const usage = `usage:
 	theseus unshare <feature>       let the router switch it
 	theseus key                     make the secret key that changes need
 	theseus ready <service>            show whether new is healthy enough to become old
+	theseus build                   build an image of the last commit
 Set THESEUS_HUB to use a hub other than http://127.0.0.1:7070.`
 
 func main() {
@@ -50,6 +51,9 @@ func run(args []string, out io.Writer) error {
 	ctx := context.Background()
 
 	switch {
+	case len(args) == 1 && args[0] == "build":
+		_, err := buildImage(ctx, out)
+		return err
 	case len(args) == 1 && args[0] == "key":
 		return makeKey(out)
 	case len(args) == 1 && args[0] == "init":

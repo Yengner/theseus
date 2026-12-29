@@ -13,6 +13,13 @@ type Config struct {
 	App      string             `yaml:"app"`
 	Aliases  map[string]string  `yaml:"aliases"` // import prefix -> folder, like "@/" -> "src/"
 	Features map[string]Feature `yaml:"features"`
+	Build    Build              `yaml:"build"`
+}
+
+// Build says which settings the image needs while it's being built.
+type Build struct {
+	EnvFile string   `yaml:"env_file"` // where the values are, like .env.local
+	Args    []string `yaml:"args"`     // the names to use, and nothing else
 }
 
 // Feature is one part of the app.

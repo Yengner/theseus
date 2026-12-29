@@ -152,10 +152,21 @@ func Merge(cfg *fingerprint.Config, into string, from ...string) error {
 // Write turns a feature list into the text of theseus.yaml.
 func Write(cfg *fingerprint.Config) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "app: %s\n\n# How imports map to folders.\naliases:\n", cfg.App)
+
+	fmt.Fprintf(&b, "app: %s\n", cfg.App)
+	if len(cfg.Build.Args) > 0 {
+		b.WriteString("\n# These end up inside the image, so never list a secret.\nbuild:\n")
+		fmt.Fprintf(&b, "  env_file: %q\n  args:\n", cfg.Build.EnvFile)
+		for _, name := range cfg.Build.Args {
+			fmt.Fprintf(&b, "    - %s\n", name)
+		}
+	}
+
+	b.WriteString("\n# How imports map to folders.\naliases:\n")
 	for _, prefix := range slices.Sorted(maps.Keys(cfg.Aliases)) {
 		fmt.Fprintf(&b, "  %q: %q\n", prefix, cfg.Aliases[prefix])
 	}
+
 	b.WriteString("\n# Each feature can be rolled back by itself.\n# To join or rename them: theseus merge <into> <from>...\nfeatures:\n")
 	for _, name := range slices.Sorted(maps.Keys(cfg.Features)) {
 		fmt.Fprintf(&b, "  %s:\n", name)

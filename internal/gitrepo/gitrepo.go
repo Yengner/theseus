@@ -68,3 +68,29 @@ func git(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	}
 	return out.Bytes(), nil
 }
+
+// Commit returns the short id of ref, like "8a1baf1d02c3".
+func Commit(ctx context.Context, dir, ref string) (string, error) {
+	out, err := git(ctx, dir, "rev-parse", "--verify", "--short=12", ref+"^{commit}")
+	return strings.TrimSpace(string(out)), err
+}
+
+// Uncommitted lists files that differ from the last commit.
+func Uncommitted(ctx context.Context, dir string) ([]string, error) {
+	out, err := git(ctx, dir, "status", "--porcelain")
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for _, line := range strings.Split(string(out), "\n") {
+		if len(line) > 3 {
+			files = append(files, line[3:]) // skip the " M " in front
+		}
+	}
+	return files, nil
+}
+
+// Archive packs a commit's files into a tar. Uncommitted work isn't in it.
+func Archive(ctx context.Context, dir, commit string) ([]byte, error) {
+	return git(ctx, dir, "archive", "--format=tar", commit)
+}
