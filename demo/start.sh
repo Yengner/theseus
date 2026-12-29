@@ -12,6 +12,7 @@ done
 rm -rf demo/run && mkdir demo/run
 go build -o demo/run/ ./cmd/hub ./cmd/router ./cmd/fakeapp ./cmd/theseus || exit 1
 cd demo/run || exit 1
+./theseus key || exit 1
 
 ./hub -db demo.db 2>/dev/null &
 echo $! > hub.pid

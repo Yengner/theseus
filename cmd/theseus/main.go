@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Yengner/theseus/internal/api"
+	"github.com/Yengner/theseus/internal/key"
 )
 
 const usage = `usage:
@@ -28,6 +29,7 @@ const usage = `usage:
 	theseus map                     write theseus.map.json for the router
 	theseus share <feature>         only a person can switch it
 	theseus unshare <feature>       let the router switch it
+	theseus key                     make the secret key that changes need
 Set THESEUS_HUB to use a hub other than http://127.0.0.1:7070.`
 
 func main() {
@@ -42,10 +44,13 @@ func run(args []string, out io.Writer) error {
 	if hubURL == "" {
 		hubURL = "http://127.0.0.1:7070"
 	}
-	client := api.NewClient(hubURL)
+	secret, _ := key.Load()
+	client := api.NewClient(hubURL, secret)
 	ctx := context.Background()
 
 	switch {
+	case len(args) == 1 && args[0] == "key":
+		return makeKey(out)
 	case len(args) == 1 && args[0] == "init":
 		return initConfig(ctx, out)
 	case len(args) == 1 && args[0] == "routes":
@@ -151,4 +156,25 @@ func ago(t, now time.Time) string {
 // oneLine keeps a long Docker error from breaking the table.
 func oneLine(s string) string {
 	return strings.Join(strings.Fields(s), " ")
+}
+
+// makeKey creates the key if there isn't one. It never prints the key itself.
+func makeKey(out io.Writer) error {
+	file, err := key.Path()
+	if err != nil {
+		return err
+	}
+	err = key.Create()
+	if errors.Is(err, os.ErrExist) {
+		fmt.Fprintf(out, "you already have a key in %s\n", file)
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	fmt.Fprintf(out, "made a key in %s\n", file)
+	return nil
+
 }

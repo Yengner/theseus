@@ -15,7 +15,7 @@ func TestPinsSurviveAHubCrash(t *testing.T) {
 	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `{"features":["reports"]}`)
 	}))
-	client := api.NewClient(hub.URL)
+	client := api.NewClient(hub.URL, "")
 	file := filepath.Join(t.TempDir(), "pins.json")
 
 	pins := &pinList{file: file}

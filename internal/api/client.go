@@ -18,16 +18,20 @@ import (
 type Client struct {
 	base string
 	http *http.Client
+	key  string
 }
 
 var _ agent.Hub = (*Client)(nil)
 
 // NewClient returns a client for a hub address like "http://127.0.0.1:7070".
-func NewClient(base string) *Client {
-	return &Client{
+func NewClient(base, key string) *Client {
+	client := Client{
 		base: strings.TrimRight(base, "/"),
+		key:  key,
 		http: &http.Client{Timeout: 5 * time.Second},
 	}
+
+	return &client
 }
 
 // Heartbeat reports what is running and returns a plan, or nil.
@@ -115,6 +119,7 @@ func (c *Client) post(ctx context.Context, path string, body any) (*http.Respons
 // send makes one request. A nil body sends none.
 func (c *Client) send(ctx context.Context, method, path string, body any) (*http.Response, error) {
 	var r io.Reader
+	// Body exists
 	if body != nil {
 		data, err := json.Marshal(body)
 		if err != nil {
@@ -122,13 +127,20 @@ func (c *Client) send(ctx context.Context, method, path string, body any) (*http
 		}
 		r = bytes.NewReader(data)
 	}
+
 	req, err := http.NewRequestWithContext(ctx, method, c.base+path, r)
+
 	if err != nil {
 		return nil, err
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	 // reading doesn't need it, so don't send it
+	if c.key != "" && method != http.MethodGet {
+		req.Header.Set("Authorization", "Bearer "+c.key)
+	}
+	
 	return c.http.Do(req)
 }
 

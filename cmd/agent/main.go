@@ -13,6 +13,7 @@ import (
 	"github.com/Yengner/theseus/internal/api"
 	"github.com/Yengner/theseus/internal/docker"
 	"github.com/Yengner/theseus/internal/health"
+	"github.com/Yengner/theseus/internal/key"
 )
 
 func main() {
@@ -24,12 +25,17 @@ func main() {
 	timeout := flag.Duration("timeout", 30*time.Second, "how long to wait for healthy")
 	flag.Parse()
 
+	secret, err := key.Load()
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	// Ctrl+C or a normal kill stops the loop. Rollback still gets time to finish.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	loop := &agent.Loop{
-		Hub:      api.NewClient(*hubURL),
+		Hub:      api.NewClient(*hubURL, secret),
 		Runtime:  &docker.Runtime{Ports: map[string]string{*service: *port}},
 		Health:   health.New(map[string]string{*service: *healthURL}),
 		Service:  *service,

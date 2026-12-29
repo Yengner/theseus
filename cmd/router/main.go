@@ -9,6 +9,7 @@ import (
 	"github.com/Yengner/theseus/internal/api"
 	"github.com/Yengner/theseus/internal/health"
 	"github.com/Yengner/theseus/internal/routes"
+	"github.com/Yengner/theseus/internal/key"
 	"log"
 	"maps"
 	"net/http"
@@ -80,6 +81,11 @@ func main() {
 	mapFile := flag.String("map", "theseus.map.json", "feature map written by \"theseus map\"")
 	flag.Parse()
 
+	secret, err := key.Load()
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	features, err := loadMap(*mapFile)
 	if err != nil {
 		log.Fatal("can't read the feature map (make one with \"theseus map\"): ", err)
@@ -106,7 +112,7 @@ func main() {
 
 	// pins lists the features that go to the old version.
 	pins := &pinList{file: ".theseus/pins.json"}
-	hub := api.NewClient("http://127.0.0.1:7070")
+	hub := api.NewClient("http://127.0.0.1:7070", secret)
 	if err := pins.refresh(ctx, hub, *service); err != nil {
 		log.Println("hub:", err)
 		if pins.features.Load() == nil {
