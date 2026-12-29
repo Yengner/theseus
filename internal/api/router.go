@@ -19,6 +19,8 @@ type FeatureReport struct {
 	Shared bool   `json:"shared"`
 	Visits int    `json:"visits"`
 	Errors int    `json:"errors"`
+	// Trouble says why a person is needed. Empty means nobody is.
+	Trouble string `json:"trouble,omitempty"`
 }
 
 // SendRouterReport saves the router's latest report in the hub.

@@ -124,18 +124,17 @@ func main() {
 	go rescues.watch()
 
 	visits := newTracker()
-	broken := func(feature, why string) {
+	go visits.watch(slices.Collect(maps.Keys(features)), func(feature, why string) bool {
 		if features[feature].Shared {
 			log.Printf("%s looks broken (%s). It's shared, so a person has to decide", feature, why)
-			return
+			return false // keep counting, so the dashboard shows it until it's fixed
 		}
 		rescues.start(feature, why)
-	}
-	names := slices.Sorted(maps.Keys(features))
-	go visits.watch(names, 0.01, broken) // 1 visit in 100 failing is normal
+		return true
+	})
 
 	go sendReports(ctx, hub, *service, func() api.RouterReport {
-		return newReport(features, visits, newApp, oldApp)
+		return newReport(features, visits, rescues, newApp, oldApp)
 	})
 
 	router := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

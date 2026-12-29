@@ -55,6 +55,9 @@ func TestRescueStopsWhenOldFailsToo(t *testing.T) {
 	for range tryVisits {
 		rs.result("reports", 500)
 	}
+	if !rs.stuck("reports") {
+		t.Error("a person should be told that old fails too")
+	}
 	rs.start("reports", "still down") // too soon, nothing happens
 	rs.tick(time.Now())
 	if rs.wantsOld("reports", "GET") {

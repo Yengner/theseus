@@ -90,6 +90,14 @@ func (rs *rescuer) result(feature string, status int) {
 	r.stage = holding
 }
 
+// stuck reports whether old failed too, so there's nothing left to try.
+func (rs *rescuer) stuck(feature string) bool {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	r := rs.active[feature]
+	return r != nil && r.stage == resting
+}
+
 // tick saves finished switches in the hub, and ends rests that are over.
 func (rs *rescuer) tick(now time.Time) {
 	toPin := map[string]string{}

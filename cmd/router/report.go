@@ -12,15 +12,22 @@ import (
 )
 
 // newReport describes what the router sees right now.
-func newReport(features routes.Map, visits *tracker, newApp, oldApp *version) api.RouterReport {
+func newReport(features routes.Map, visits *tracker, rescues *rescuer, newApp, oldApp *version) api.RouterReport {
 	r := api.RouterReport{NewUp: newApp.up.Load(), OldUp: oldApp.up.Load()}
 	for _, name := range slices.Sorted(maps.Keys(features)) {
-		own, _ := visits.totals(name)
+		own, others := visits.totals(name)
+		trouble := ""
+		if bad, why := judge(own, others, normal); bad && features[name].Shared {
+			trouble = why + ". It's shared, so Theseus won't switch it"
+		} else if rescues.stuck(name) {
+			trouble = "It fails on old too, so switching won't help"
+		}
 		r.Features = append(r.Features, api.FeatureReport{
-			Name:   name,
-			Shared: features[name].Shared,
-			Visits: own.visits,
-			Errors: own.errors,
+			Name:    name,
+			Shared:  features[name].Shared,
+			Visits:  own.visits,
+			Errors:  own.errors,
+			Trouble: trouble,
 		})
 	}
 	return r

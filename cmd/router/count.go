@@ -29,14 +29,19 @@ func serve(next http.Handler, w http.ResponseWriter, r *http.Request, feature st
 	done(feature, rec.status)
 }
 
-// watch looks at the last minute every 10 seconds and reports broken features.
-func (t *tracker) watch(names []string, normal float64, broken func(feature, why string)) {
-	for range time.Tick(2 * time.Second) {
+// normal is how many visits usually fail: 1 in 100.
+const normal = 0.01
+
+// watch looks at the last minute every 10 seconds and passes on broken features.
+// broken returns true once it has dealt with one, so its errors can be forgotten.
+func (t *tracker) watch(names []string, broken func(feature, why string) bool) {
+	for range time.Tick(10 * time.Second) {
 		for _, name := range names {
 			own, others := t.totals(name)
 			if bad, why := judge(own, others, normal); bad {
-				broken(name, why)
-				t.forget(name) // these errors are dealt with, so don't report them again
+				if broken(name, why) {
+					t.forget(name)
+				}
 			}
 		}
 		t.rotate()
