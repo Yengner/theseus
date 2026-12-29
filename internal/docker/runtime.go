@@ -35,6 +35,7 @@ func (r *Runtime) Pull(ctx context.Context, image string) error {
 func (r *Runtime) Running(ctx context.Context, service string) (string, error) {
 	out, err := run(ctx, "ps",
 		"--filter", "label="+serviceLabel+"="+service,
+		"--filter", "label="+imageLabel,
 		"--format", `{{.Label "`+imageLabel+`"}}`)
 
 	if err != nil {
@@ -53,7 +54,10 @@ func (r *Runtime) Running(ctx context.Context, service string) (string, error) {
 
 // `Stop` stops the running container if any.
 func (r *Runtime) Stop(ctx context.Context, service string) error {
-	out, err := run(ctx, "ps", "-aq", "--filter", "label="+serviceLabel+"="+service)
+	// Ship copies share the service name. Only the agent sets the image label.
+	out, err := run(ctx, "ps", "-aq",
+		"--filter", "label="+serviceLabel+"="+service,
+		"--filter", "label="+imageLabel)
 	if err != nil {
 		return err
 	}

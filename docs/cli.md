@@ -7,6 +7,8 @@ ask the hub to read or change a service.
 
 | Command | What happens |
 |---|---|
+| `theseus build` | Builds the latest commit locally without changing traffic. |
+| `theseus ship shop` | Builds, checks and switches to the latest commit. See [shipping](ship.md). |
 | `theseus ready shop` | Explains whether new should become the backup. |
 | `theseus versions shop` | Shows the pair saved by the hub. |
 | `theseus use shop c@3003 b@3001` | Sets new first and old second. See [manual swaps](ship.md). |

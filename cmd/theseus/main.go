@@ -32,6 +32,7 @@ const usage = `usage:
 	theseus key                     make the secret key that changes need
 	theseus versions <service>         show which copy is new and which is old
 	theseus use <service> <new> <old>  switch copies by hand, each like 8a1baf1d02c3@3003
+	theseus ship <service>             build and switch to the last commit
 	theseus ready <service>            show whether new is healthy enough to become old
 	theseus build                   build an image of the last commit
 Set THESEUS_HUB to use a hub other than http://127.0.0.1:7070.`
@@ -48,11 +49,16 @@ func run(args []string, out io.Writer) error {
 	if hubURL == "" {
 		hubURL = "http://127.0.0.1:7070"
 	}
-	secret, _ := key.Load()
+	secret, keyErr := key.Load()
 	client := api.NewClient(hubURL, secret)
 	ctx := context.Background()
 
 	switch {
+	case len(args) == 2 && args[0] == "ship":
+		if keyErr != nil {
+			return keyErr
+		}
+		return shipCommit(ctx, out, client, args[1])
 	case len(args) == 1 && args[0] == "build":
 		_, err := buildImage(ctx, out)
 		return err

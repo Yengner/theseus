@@ -42,3 +42,17 @@ func TestDecide(t *testing.T) {
 		}
 	}
 }
+
+func TestNext(t *testing.T) {
+	a, b, c := api.Version{Commit: "a", Port: 3001}, api.Version{Commit: "b", Port: 3002}, api.Version{Commit: "c", Port: 3003}
+	now := api.Versions{New: b, Old: a}
+
+	after, retire := Next(now, c, true)
+	if after != (api.Versions{New: c, Old: b}) || retire != a {
+		t.Errorf("b was healthy: got %v, stop %v", after, retire)
+	}
+	after, retire = Next(now, c, false)
+	if after != (api.Versions{New: c, Old: a}) || retire != b {
+		t.Errorf("b had a problem: got %v, stop %v", after, retire)
+	}
+}

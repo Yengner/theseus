@@ -1,9 +1,52 @@
-# Which version should become the backup?
+# Ship the latest commit
 
 [Architecture](architecture.md) · [Decision 009](../decisions/009-ship.md)
 
-Use `theseus ready` to check the backup choice and `theseus use` to make
-a manual switch. There is no automatic `theseus ship` command yet.
+Run these commands from the app's Git repository. Use the same service
+name as the router. This example uses Deepvisor.
+
+```bash
+theseus versions deepvisor
+theseus ready deepvisor
+theseus ship deepvisor
+```
+
+The first two commands only read state. The third builds the last commit
+and changes live traffic. Run one switch at a time for the service.
+
+## Before shipping
+
+- Start Docker, the hub and the router on the same machine. The CLI needs
+  the hub key and a router report from the last 10 seconds with both ports.
+- Commit the app and Dockerfile. The [build](../cmd/theseus/build.go)
+  uses a Git archive and leaves uncommitted source changes out. It reads
+  the build settings named in the local `theseus.yaml`.
+- The app must listen on port 3000 inside its container and serve
+  `/login`. Leave a spare local port in the range 3001–3020.
+
+## How the switch works
+
+```text
+Read the router's pair ──► Build HEAD ──► Start C on a free port
+                                                 │
+                                      Check /login for up to 60s
+                                                 │
+                                      Read the router again
+                                                 │
+                                      Choose the backup
+                                                 ▼
+Save both roles in the hub ──► Wait up to 20s for the router
+                                                 │
+                                      Wait 5s and check again
+                                                 ▼
+                                      Retire the unused copy
+```
+
+If the commit is already new, the CLI stops before building. A stale
+report also stops the release. If the pair changes during the build,
+the CLI leaves the copies running for you to inspect.
+
+## Which version becomes the backup?
 
 Suppose A is the backup, B is serving traffic, and C is the next release.
 If reports only works on A, replacing A with B would lose the working copy.
@@ -30,6 +73,23 @@ and explains the choice without changing either version.
 Unlike the [router's automatic switch](router.md), this check has
 no 20-visit minimum. One failure in two visits would keep A. Zero visits
 across the app would produce a warning, but wouldn't block promotion on its own.
+
+## What if shipping stops halfway?
+
+If C starts but fails its health check, the CLI attempts to remove it
+and prints up to 20 lines of container logs. The previous pair keeps serving.
+
+Once the CLI asks the hub to switch, a timeout can mean the reply got lost.
+Check `theseus versions deepvisor` for the saved pair and compare it with
+`router.running` in the overview before stopping anything.
+
+```bash
+curl -s http://127.0.0.1:7070/v1/services/deepvisor/overview
+docker ps -a --filter label=theseus.service=deepvisor
+```
+
+A copy you started by hand may still be running. Theseus only removes a
+container with matching service and port labels. See [Decision 011](../decisions/011-ship-commit.md).
 
 ## Switch copies by hand
 

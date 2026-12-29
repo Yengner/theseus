@@ -2,12 +2,179 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"net"
+	"os/signal"
+	"syscall"
+	"time"
 
 	"github.com/Yengner/theseus/internal/api"
+	"github.com/Yengner/theseus/internal/docker"
+	"github.com/Yengner/theseus/internal/gitrepo"
+	"github.com/Yengner/theseus/internal/health"
 	"github.com/Yengner/theseus/internal/ship"
 )
+
+// shipCommit puts the last commit in front of users, and keeps a healthy copy behind it.
+func shipCommit(ctx context.Context, out io.Writer, client *api.Client, service string) error {
+	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM) // Ctrl+C still cleans up
+	defer stop()
+
+	state, err := freshState(ctx, client, service)
+	if err != nil {
+		return err
+	}
+	root, err := gitrepo.Root(ctx, ".")
+	if err != nil {
+		return err
+	}
+	commit, err := gitrepo.Commit(ctx, root, "HEAD")
+	if err != nil {
+		return err
+	}
+	if state.Router.Running.New.Commit == commit {
+		return fmt.Errorf("%s is already new. Commit your changes first", commit)
+	}
+
+	initial := state.Router.Running
+	image, err := buildCommit(ctx, out, commit)
+	if err != nil {
+		return err
+	}
+
+	port, err := freePort(initial)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "starting it on port %d, no visitors yet\n", port)
+	if err := docker.StartApp(ctx, service, image, port); err != nil {
+		return err
+	}
+	if err := waitHealthy(ctx, port); err != nil {
+		return cleanUp(ctx, service, port, err)
+	}
+
+	// Building takes a while, so look again before deciding.
+	state, err = freshState(ctx, client, service)
+	if err != nil {
+		return cleanUp(ctx, service, port, err)
+	}
+	if state.Router.Running != initial {
+		return errors.New("versions changed during the build, so nothing was stopped. Check theseus versions " + service)
+	}
+
+	decision := ship.Decide(state)
+	printDecision(out, decision)
+	candidate := api.Version{Commit: commit, Port: port}
+	promote := len(decision.Problems) == 0
+	after, retire := ship.Next(initial, candidate, promote)
+
+	// From here on, the new copy may have visitors, so an error never stops it.
+	if err := client.SetVersions(ctx, service, after); err != nil {
+		return fmt.Errorf("not sure the hub saved it, so nothing was stopped. Check: theseus versions %s: %w", service, err)
+	}
+	if err := waitForRouter(ctx, client, service, after); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "shipped: new is %s, old is %s\n", after.New.Commit, after.Old.Commit)
+
+	time.Sleep(5 * time.Second) // let the last visits finish
+	// A manual switch during the grace period may need the retiring copy again.
+	state, err = freshState(ctx, client, service)
+	if err != nil {
+		return fmt.Errorf("shipped, but could not verify the router again. Nothing was stopped: %w", err)
+	}
+	if state.Router.Running != after {
+		return errors.New("versions changed after shipping, so nothing was stopped")
+	}
+
+	stopped, err := docker.StopApp(ctx, service, retire.Port)
+	switch {
+	case err != nil:
+		return fmt.Errorf("shipped, but couldn't stop %s: %w", retire.Commit, err)
+	case stopped:
+		fmt.Fprintf(out, "stopped %s\n", retire.Commit)
+	default:
+		fmt.Fprintf(out, "the router moved off port %d. No matching Theseus container found, so check it manually\n", retire.Port)
+	}
+	return nil
+}
+
+// freshState fails if the router is quiet, because then nobody can confirm a swap.
+func freshState(ctx context.Context, client *api.Client, service string) (api.AppState, error) {
+	state, err := client.AppState(ctx, service)
+	if err != nil {
+		return state, err
+	}
+	if state.SecondsAgo > 10 {
+		return state, fmt.Errorf("the router last reported %d seconds ago. Start it first", state.SecondsAgo)
+	}
+	if state.Router.Running == (api.Versions{}) {
+		return state, errors.New("the router didn't say what it's running. Restart it with the latest code")
+	}
+	if err := state.Router.Running.Check(); err != nil {
+		return state, fmt.Errorf("invalid router report: %w", err)
+	}
+	return state, nil
+}
+
+// freePort finds a port that nothing uses.
+func freePort(used api.Versions) (int, error) {
+	for port := 3001; port <= 3020; port++ {
+		if port == used.New.Port || port == used.Old.Port {
+			continue // busy, even if that copy is down right now
+		}
+		l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+		if err == nil {
+			l.Close()
+			return port, nil
+		}
+	}
+	return 0, errors.New("ports 3001 to 3020 are all busy")
+}
+
+// waitHealthy checks the candidate directly before the router can send it traffic.
+func waitHealthy(ctx context.Context, port int) error {
+	hc := health.New(nil)
+	return waitFor(ctx, 60*time.Second, "the new copy never became healthy", func(ctx context.Context) bool {
+		return hc.Up(ctx, fmt.Sprintf("http://127.0.0.1:%d/login", port))
+	})
+}
+
+// waitForRouter waits until the router says it uses v.
+func waitForRouter(ctx context.Context, client *api.Client, service string, v api.Versions) error {
+	return waitFor(ctx, 20*time.Second, "the router didn't confirm the swap, so nothing was stopped. Check: theseus versions "+service, func(ctx context.Context) bool {
+		state, err := client.AppState(ctx, service)
+		return err == nil && state.SecondsAgo <= 10 && state.Router.Running == v
+	})
+}
+
+// waitFor asks done every half second until it says yes or time runs out.
+func waitFor(ctx context.Context, limit time.Duration, problem string, done func(context.Context) bool) error {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	for !done(ctx) {
+		select {
+		case <-ctx.Done():
+			return errors.New(problem)
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+	return nil
+}
+
+// cleanUp removes a copy that never got visitors, and explains why.
+func cleanUp(ctx context.Context, service string, port int, why error) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	logs := docker.AppLogs(ctx, service, port)
+	if _, err := docker.StopApp(ctx, service, port); err != nil {
+		why = errors.Join(why, err)
+	}
+	return fmt.Errorf("not shipped, and users saw nothing: %w\n%s", why, logs)
+}
 
 // printReady shows what ship would do with today's versions. It changes nothing.
 func printReady(ctx context.Context, out io.Writer, client *api.Client, service string) error {
@@ -15,11 +182,15 @@ func printReady(ctx context.Context, out io.Writer, client *api.Client, service 
 	if err != nil {
 		return err
 	}
-	d := ship.Decide(state)
+	printDecision(out, ship.Decide(state))
+	return nil
+}
+
+func printDecision(out io.Writer, d ship.Decision) {
 	if len(d.Problems) == 0 {
-		fmt.Fprintln(out, "new looks healthy, so it would become old")
+		fmt.Fprintln(out, "new is healthy, so it becomes old")
 	} else {
-		fmt.Fprintln(out, "old would stay, because:")
+		fmt.Fprintln(out, "old stays, because:")
 		for _, p := range d.Problems {
 			fmt.Fprintln(out, "  -", p)
 		}
@@ -27,5 +198,4 @@ func printReady(ctx context.Context, out io.Writer, client *api.Client, service 
 	if d.Warning != "" {
 		fmt.Fprintln(out, "warning:", d.Warning)
 	}
-	return nil
 }

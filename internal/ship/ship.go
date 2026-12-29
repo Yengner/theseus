@@ -52,3 +52,11 @@ func Decide(s api.AppState) Decision {
 	}
 	return d
 }
+
+// Next works out who is new and old after shipping next, and which copy to stop.
+func Next(now api.Versions, next api.Version, promote bool) (after api.Versions, retire api.Version) {
+	if promote {
+		return api.Versions{New: next, Old: now.New}, now.Old
+	}
+	return api.Versions{New: next, Old: now.Old}, now.New
+}

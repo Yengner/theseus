@@ -38,3 +38,10 @@ The [agent loop](../internal/agent/loop.go) retries sending the result before
 taking more work. [ApplyPlan](../internal/agent/runtime.go) controls the order
 of operations. [Docker](../internal/docker) runs the container commands and
 [health](../internal/health) checks the configured URL.
+
+## How this differs from shipping
+
+`theseus deploy` asks the agent to replace one container. [Shipping](ship.md)
+runs directly from the CLI and keeps two versions behind the router.
+Both paths label containers with the service name. The agent also selects
+by the image label, while ship selects by the port label.

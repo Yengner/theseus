@@ -10,6 +10,11 @@ Deploying a service
                            │  └────────── plan ──────────►  │
                          SQLite                           Docker
 
+Shipping a commit
+
+  CLI ──► Docker builds and starts a third copy
+   └──► Hub saves the pair ──► Router confirms ──► CLI retires one copy
+
 Serving a request
 
   Browser ──► Router ──┬──► new (default 3001)
@@ -34,7 +39,7 @@ to be available separately. Running `theseus deploy` doesn't set up that pair.
 | Who decides whether to deploy? | [Hub and planner](hub.md) |
 | What happens when a container fails? | [Agent and Docker](agent.md) |
 | Why did this page go to old? | [Router](router.md) |
-| Which version should become the next backup? | [Readiness and manual swaps](ship.md) |
+| Which version should become the next backup? | [Shipping and backup selection](ship.md) |
 
 The programs start in [cmd](../cmd). They share Go packages in
 [internal](../internal). The [decision records](../decisions) explain why

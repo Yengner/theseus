@@ -14,6 +14,11 @@ import (
 
 // buildImage builds the last commit and returns the image's name.
 func buildImage(ctx context.Context, out io.Writer) (string, error) {
+	return buildCommit(ctx, out, "HEAD")
+}
+
+// buildCommit archives the exact revision selected before shipping.
+func buildCommit(ctx context.Context, out io.Writer, ref string) (string, error) {
 	p, err := openProject(ctx)
 	if err != nil {
 		return "", err
@@ -22,7 +27,7 @@ func buildImage(ctx context.Context, out io.Writer) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	commit, err := gitrepo.Commit(ctx, p.root, "HEAD")
+	commit, err := gitrepo.Commit(ctx, p.root, ref)
 	if err != nil {
 		return "", err
 	}
