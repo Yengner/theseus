@@ -90,3 +90,10 @@ func (t *tracker) totals(feature string) (own, others counts) {
 	}
 	return own, others
 }
+
+// forget drops a feature's visits, so the next decision needs fresh ones.
+func (t *tracker) forget(feature string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	delete(t.recent, feature)
+}

@@ -21,6 +21,10 @@ const usage = `usage:
 	theseus pin <service> <path> <reason>    send a path to the old version
 	theseus unpin <service> <path> <reason>  send it back to the new version
 	theseus pins <service>             list what is on the old version
+	theseus init                    write a first theseus.yaml for this app
+	theseus routes                  list every address and its feature
+	theseus check                   make sure theseus.yaml matches the app
+	theseus merge <into> <from>...  join features, or rename one
 Set THESEUS_HUB to use a hub other than http://127.0.0.1:7070.`
 
 func main() {
@@ -39,6 +43,14 @@ func run(args []string, out io.Writer) error {
 	ctx := context.Background()
 
 	switch {
+	case len(args) == 1 && args[0] == "init":
+		return initConfig(ctx, out)
+	case len(args) == 1 && args[0] == "routes":
+		return printRoutes(ctx, out)
+	case len(args) >= 3 && args[0] == "merge":
+		return mergeFeatures(ctx, out, args[1], args[2:])
+	case len(args) == 1 && args[0] == "check":
+		return checkConfig(ctx, out)
 	case len(args) == 4 && (args[0] == "pin" || args[0] == "unpin"):
 		change := api.PinChange{Path: args[2], Pinned: args[0] == "pin", Reason: args[3]}
 		if err := client.ChangePin(ctx, args[1], change); err != nil {

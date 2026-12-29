@@ -1,0 +1,191 @@
+package routes
+
+import (
+	"fmt"
+	"maps"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/Yengner/theseus/internal/fingerprint"
+)
+
+// Draft groups an app's addresses into features. It starts with the first word
+// of each address, then joins groups that clearly belong together.
+func Draft(app string, src fingerprint.Source, tsconfig string) (*fingerprint.Config, error) {
+	cfg := &fingerprint.Config{
+		App:      app,
+		Aliases:  map[string]string{},
+		Features: map[string]fingerprint.Feature{},
+	}
+	for _, m := range aliasRE.FindAllStringSubmatch(tsconfig, -1) {
+		cfg.Aliases[m[1]] = m[2]
+	}
+	for _, r := range Find(src.Blobs()) {
+		name, entry := group(r)
+		if known := knownNames[name]; known != "" {
+			name = known
+		}
+		if folder := websiteRE.FindString(r.File); folder != "" {
+			name, entry = "website", folder
+		}
+		f := cfg.Features[name]
+		if !slices.Contains(f.Entry, entry) {
+			f.Entry = append(f.Entry, entry)
+		}
+		cfg.Features[name] = f
+	}
+
+	// "integration" and "integrations" are the same thing.
+	for _, name := range slices.Sorted(maps.Keys(cfg.Features)) {
+		if _, ok := cfg.Features[name+"s"]; ok {
+			Merge(cfg, name+"s", name)
+		}
+	}
+	if err := joinPrivateAPIs(cfg, src); err != nil {
+		return nil, err
+	}
+	// What's left with no pages is used by several features, and login by all of them.
+	for name, f := range cfg.Features {
+		f.Shared = name == "auth" || onlyAPI(f)
+		cfg.Features[name] = f
+	}
+	return cfg, nil
+}
+
+// websiteRE finds the folder that holds an app's public website.
+var websiteRE = regexp.MustCompile(`^.*/\((public|marketing|website|site|landing)\)/`)
+
+// knownNames are pages almost every app has under different names.
+var knownNames = map[string]string{
+	"privacy": "legal", "privacy-policy": "legal", "terms": "legal",
+	"terms-of-service": "legal", "data-deletion": "legal", "cookies": "legal",
+	"login": "auth", "sign-in": "auth", "signin": "auth", "logout": "auth",
+	"signup": "auth", "sign-up": "auth", "register": "auth",
+	"forgot-password": "auth", "reset-password": "auth",
+}
+
+// joinPrivateAPIs moves an API into a feature when nobody else calls it.
+func joinPrivateAPIs(cfg *fingerprint.Config, src fingerprint.Source) error {
+	// Layouts wrap many pages, so an API they call belongs to nobody.
+	const layouts = "(layouts)"
+	all := &fingerprint.Config{Aliases: cfg.Aliases, Features: maps.Clone(cfg.Features)}
+	var frames []string
+	for file := range src.Blobs() {
+		if strings.HasPrefix(path.Base(file), "layout.") {
+			frames = append(frames, file)
+		}
+	}
+	all.Features[layouts] = fingerprint.Feature{Entry: frames}
+
+	calls := map[string][]string{} // API -> features that call it
+	seen := map[string][]string{}  // file -> APIs it calls
+	scanner := fingerprint.NewScanner(all, src)
+	for _, name := range slices.Sorted(maps.Keys(all.Features)) {
+		print, err := scanner.Feature(name)
+		if err != nil {
+			return err
+		}
+		for file := range print.Files {
+			apis, ok := seen[file]
+			if !ok {
+				code, err := src.Read(file)
+				if err != nil {
+					return err
+				}
+				for _, m := range apiRE.FindAllSubmatch(code, -1) {
+					apis = append(apis, string(m[1]))
+				}
+				seen[file] = apis
+			}
+			for _, api := range apis {
+				if api != name && !slices.Contains(calls[api], name) {
+					calls[api] = append(calls[api], name)
+				}
+			}
+		}
+	}
+
+	for _, api := range slices.Sorted(maps.Keys(calls)) {
+		users := calls[api]
+		if len(users) == 1 && users[0] != layouts && onlyAPI(cfg.Features[api]) {
+			Merge(cfg, users[0], api)
+		}
+	}
+	return nil
+}
+
+// onlyAPI reports whether a feature has no pages of its own.
+func onlyAPI(f fingerprint.Feature) bool {
+	return len(f.Entry) > 0 && !slices.ContainsFunc(f.Entry, func(e string) bool {
+		return !strings.Contains(e, "app/api/")
+	})
+}
+
+// apiRE finds the name in "/api/name".
+var apiRE = regexp.MustCompile("[\"'`}]/api/([A-Za-z0-9_-]+)")
+
+// Merge moves every entry in from into the feature called into.
+// Merging into a new name is also how you rename.
+func Merge(cfg *fingerprint.Config, into string, from ...string) error {
+	for _, name := range from {
+		if _, ok := cfg.Features[name]; !ok {
+			return fmt.Errorf("there's no feature called %s", name)
+		}
+	}
+	for _, name := range from {
+		if name == into {
+			continue
+		}
+		f, exists := cfg.Features[into]
+		if !exists {
+			f.Shared = cfg.Features[name].Shared // a rename keeps it
+		}
+		f.Entry = append(slices.Clone(f.Entry), cfg.Features[name].Entry...)
+		cfg.Features[into] = f
+		delete(cfg.Features, name)
+	}
+	return nil
+}
+
+// Write turns a feature list into the text of theseus.yaml.
+func Write(cfg *fingerprint.Config) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "app: %s\n\n# How imports map to folders.\naliases:\n", cfg.App)
+	for _, prefix := range slices.Sorted(maps.Keys(cfg.Aliases)) {
+		fmt.Fprintf(&b, "  %q: %q\n", prefix, cfg.Aliases[prefix])
+	}
+	b.WriteString("\n# Each feature can be rolled back by itself.\n# To join or rename them: theseus merge <into> <from>...\nfeatures:\n")
+	for _, name := range slices.Sorted(maps.Keys(cfg.Features)) {
+		fmt.Fprintf(&b, "  %s:\n", name)
+		if cfg.Features[name].Shared {
+			b.WriteString("    shared: true # only a person can switch it\n")
+		}
+		b.WriteString("    entry:\n")
+		for _, entry := range slices.Sorted(slices.Values(cfg.Features[name].Entry)) {
+			fmt.Fprintf(&b, "      - %q\n", entry)
+		}
+	}
+	return b.String()
+}
+
+// aliasRE finds lines like "@/*": ["./src/*"] in tsconfig.json.
+var aliasRE = regexp.MustCompile(`"([^"*]+)\*"\s*:\s*\[\s*"(?:\./)?([^"*]*)\*"`)
+
+// group returns a route's feature name and the folder or file to list for it.
+func group(r Route) (name, entry string) {
+	parts := strings.Split(strings.Trim(r.Address, "/"), "/")
+	if parts[0] == "api" && len(parts) > 1 {
+		parts = parts[1:]
+	}
+	name = parts[0]
+	if name == "" {
+		return "home", r.File
+	}
+	if strings.HasPrefix(name, "[") {
+		return "other", r.File
+	}
+	before, _, _ := strings.Cut(r.File, "/"+name+"/")
+	return name, before + "/" + name + "/"
+}

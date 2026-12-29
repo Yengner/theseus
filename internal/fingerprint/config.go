@@ -19,6 +19,8 @@ type Config struct {
 type Feature struct {
 	// Entry lists where the feature starts. A path ending in "/" means the whole folder.
 	Entry []string `yaml:"entry"`
+	// Shared means other features depend on it, so only a person may switch it.
+	Shared bool `yaml:"shared"`
 }
 
 // LoadConfig reads theseus.yaml.

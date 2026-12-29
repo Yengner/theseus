@@ -56,6 +56,7 @@ func (t *tracker) watch(normal float64, broken func(feature, why string)) {
 			own, others := t.totals(name)
 			if bad, why := judge(own, others, normal); bad {
 				broken(name, why)
+				t.forget(name) // these errors are dealt with, so don't report them again
 			}
 		}
 		t.rotate()
