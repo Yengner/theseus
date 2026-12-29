@@ -8,19 +8,19 @@ import (
 	"net/url"
 )
 
-// PinChange asks the hub to pin or unpin one path.
+// PinChange asks the hub to pin or unpin one feature.
 type PinChange struct {
-	Path   string `json:"path"`
-	Pinned bool   `json:"pinned"`
-	Reason string `json:"reason"`
+	Feature string `json:"feature"`
+	Pinned  bool   `json:"pinned"`
+	Reason  string `json:"reason"`
 }
 
-// PinList is every path that goes to the old version.
+// PinList is every feature that goes to the old version.
 type PinList struct {
-	Paths []string `json:"paths"`
+	Features []string `json:"features"`
 }
 
-// ChangePin pins or unpins a path.
+// ChangePin pins or unpins a feature.
 func (c *Client) ChangePin(ctx context.Context, service string, change PinChange) error {
 	resp, err := c.send(ctx, http.MethodPut, pinsPath(service), change)
 	if err != nil {
@@ -33,7 +33,7 @@ func (c *Client) ChangePin(ctx context.Context, service string, change PinChange
 	return nil
 }
 
-// Pins returns the paths that go to the old version.
+// Pins returns the features that go to the old version.
 func (c *Client) Pins(ctx context.Context, service string) ([]string, error) {
 	resp, err := c.send(ctx, http.MethodGet, pinsPath(service), nil)
 	if err != nil {
@@ -47,7 +47,7 @@ func (c *Client) Pins(ctx context.Context, service string) ([]string, error) {
 	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
 		return nil, fmt.Errorf("read hub reply: %w", err)
 	}
-	return list.Paths, nil
+	return list.Features, nil
 }
 
 func pinsPath(service string) string {

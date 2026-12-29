@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -99,5 +100,49 @@ func mergeFeatures(ctx context.Context, out io.Writer, into string, from []strin
 		return err
 	}
 	fmt.Fprintf(out, "%s now has %d entries\n", into, len(p.cfg.Features[into].Entry))
+	return nil
+}
+
+// writeMap saves what the router needs to know, but only if theseus.yaml is right.
+func writeMap(ctx context.Context, out io.Writer) error {
+	if err := checkConfig(ctx, out); err != nil {
+		return err
+	}
+	p, err := openProject(ctx)
+	if err != nil {
+		return err
+	}
+	snap, err := gitrepo.Open(ctx, p.root, "HEAD")
+	if err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(routes.NewMap(p.cfg, snap.Blobs()), "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(p.root, "theseus.map.json"), append(data, '\n'), 0o644); err != nil {
+		return err
+	}
+	fmt.Fprintln(out, "wrote theseus.map.json")
+	return nil
+}
+
+// setShared changes whether only a person may switch a feature.
+func setShared(ctx context.Context, out io.Writer, name string, shared bool) error {
+	p, err := openProject(ctx)
+	if err != nil {
+		return err
+	}
+	f, ok := p.cfg.Features[name]
+	if !ok {
+		return fmt.Errorf("there's no feature called %s", name)
+	}
+	f.Shared = shared
+	p.cfg.Features[name] = f
+	file := filepath.Join(p.root, "theseus.yaml")
+	if err := os.WriteFile(file, []byte(routes.Write(p.cfg)), 0o644); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "%s shared: %v\n", name, shared)
 	return nil
 }

@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/Yengner/theseus/internal/routes"
 )
 
 func TestServeCounts(t *testing.T) {
@@ -12,9 +14,10 @@ func TestServeCounts(t *testing.T) {
 		w.WriteHeader(http.StatusInternalServerError)
 	})
 	tr := newTracker()
+	table := routes.NewTable(routes.Map{"reports": {Paths: []string{"/reports", "/api/reports/csv"}}})
 	visit := func(ctx context.Context, path string) {
 		r := httptest.NewRequest("GET", path, nil).WithContext(ctx)
-		serve(broken, httptest.NewRecorder(), r, tr.add)
+		serve(broken, httptest.NewRecorder(), r, table.Feature(path), tr.add)
 	}
 
 	visit(context.Background(), "/reports")

@@ -2,13 +2,20 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"flag"
+	"fmt"
 	"github.com/Yengner/theseus/internal/api"
 	"github.com/Yengner/theseus/internal/health"
+	"github.com/Yengner/theseus/internal/routes"
 	"log"
+	"maps"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"os"
+	"slices"
 	"strings"
 )
 
@@ -55,7 +62,30 @@ func withFallback(first *httputil.ReverseProxy, second http.Handler) http.Handle
 	return &p
 }
 
+// loadMap reads the file "theseus map" wrote.
+func loadMap(file string) (routes.Map, error) {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+	var m routes.Map
+	if err := json.Unmarshal(data, &m); err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
+	}
+	return m, nil
+}
+
 func main() {
+	service := flag.String("service", "deepvisor", "service whose pins to follow")
+	mapFile := flag.String("map", "theseus.map.json", "feature map written by \"theseus map\"")
+	flag.Parse()
+
+	features, err := loadMap(*mapFile)
+	if err != nil {
+		log.Fatal("can't read the feature map (make one with \"theseus map\"): ", err)
+	}
+	table := routes.NewTable(features)
+
 	newProxy := proxyTo("new", "http://127.0.0.1:3001")
 	oldProxy := proxyTo("old", "http://127.0.0.1:3002")
 	files := withFallback(newProxy, oldProxy)
@@ -74,41 +104,50 @@ func main() {
 		go v.watch(ctx, hc)
 	}
 
-	// pinned lists the addresses that go to the old version.
+	// pins lists the features that go to the old version.
 	pins := &pinList{file: ".theseus/pins.json"}
 	hub := api.NewClient("http://127.0.0.1:7070")
-	if err := pins.refresh(ctx, hub, "deepvisor"); err != nil {
+	if err := pins.refresh(ctx, hub, *service); err != nil {
 		log.Println("hub:", err)
-		if pins.paths.Load() == nil {
+		if pins.features.Load() == nil {
 			if err := pins.load(); err != nil {
 				log.Fatal("no hub and no saved pins, so it isn't safe to start: ", err)
 			}
 			log.Println("using the saved pins")
 		}
 	}
-	go pins.watch(ctx, hub, "deepvisor")
+	go pins.watch(ctx, hub, *service)
 
 	rescues := newRescuer(func(feature, reason string) error {
-		return pins.pinFeature(ctx, hub, "deepvisor", feature, reason)
+		return pins.pin(ctx, hub, *service, feature, reason)
 	})
 	go rescues.watch()
 
 	visits := newTracker()
-	go visits.watch(0.01, rescues.start) // 1 visit in 100 failing is normal
+	broken := func(feature, why string) {
+		if features[feature].Shared {
+			log.Printf("%s looks broken (%s). It's shared, so a person has to decide", feature, why)
+			return
+		}
+		rescues.start(feature, why)
+	}
+	names := slices.Sorted(maps.Keys(features))
+	go visits.watch(names, 0.01, broken) // 1 visit in 100 failing is normal
 
 	router := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
-		rescued := oldApp.up.Load() && rescues.wantsOld(featureOf(path), r.Method)
-		v := choose(rescued || pins.usesOld(path), newApp, oldApp)
+		feature := table.Feature(path)
+		rescued := oldApp.up.Load() && rescues.wantsOld(feature, r.Method)
+		v := choose(rescued || pins.has(feature), newApp, oldApp)
 		switch {
 		case v == nil:
 			http.Error(w, "This page is down for a moment. Please try again soon.", http.StatusServiceUnavailable)
 		case v == newApp && strings.HasPrefix(path, "/_next/static/"):
 			files.ServeHTTP(w, r)
 		case rescued:
-			serve(v.handler, w, r, rescues.result)
+			serve(v.handler, w, r, feature, rescues.result)
 		case v == newApp:
-			serve(v.handler, w, r, visits.add)
+			serve(v.handler, w, r, feature, visits.add)
 		default:
 			v.handler.ServeHTTP(w, r)
 		}

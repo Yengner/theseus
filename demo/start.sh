@@ -23,4 +23,4 @@ trap 'kill $(cat hub.pid old.pid new.pid) 2>/dev/null' EXIT
 
 sleep 1
 clear
-./router
+./router -map ../map.json

@@ -18,13 +18,16 @@ const usage = `usage:
 	theseus status <service>           show what's wanted, what's running, and recent plans
 	theseus fingerprint [commit]       show a code for each feature in theseus.yaml
 	theseus changed <old> [new]        show which features changed between two commits
-	theseus pin <service> <path> <reason>    send a path to the old version
-	theseus unpin <service> <path> <reason>  send it back to the new version
+	theseus pin <service> <feature> <reason>    send a feature to the old version
+	theseus unpin <service> <feature> <reason>  send it back to the new version
 	theseus pins <service>             list what is on the old version
 	theseus init                    write a first theseus.yaml for this app
 	theseus routes                  list every address and its feature
 	theseus check                   make sure theseus.yaml matches the app
 	theseus merge <into> <from>...  join features, or rename one
+	theseus map                     write theseus.map.json for the router
+	theseus share <feature>         only a person can switch it
+	theseus unshare <feature>       let the router switch it
 Set THESEUS_HUB to use a hub other than http://127.0.0.1:7070.`
 
 func main() {
@@ -51,8 +54,12 @@ func run(args []string, out io.Writer) error {
 		return mergeFeatures(ctx, out, args[1], args[2:])
 	case len(args) == 1 && args[0] == "check":
 		return checkConfig(ctx, out)
+	case len(args) == 1 && args[0] == "map":
+		return writeMap(ctx, out)
+	case len(args) == 2 && (args[0] == "share" || args[0] == "unshare"):
+		return setShared(ctx, out, args[1], args[0] == "share")
 	case len(args) == 4 && (args[0] == "pin" || args[0] == "unpin"):
-		change := api.PinChange{Path: args[2], Pinned: args[0] == "pin", Reason: args[3]}
+		change := api.PinChange{Feature: args[2], Pinned: args[0] == "pin", Reason: args[3]}
 		if err := client.ChangePin(ctx, args[1], change); err != nil {
 			return err
 		}
@@ -60,15 +67,15 @@ func run(args []string, out io.Writer) error {
 		return nil
 
 	case len(args) == 2 && args[0] == "pins":
-		paths, err := client.Pins(ctx, args[1])
+		features, err := client.Pins(ctx, args[1])
 		if err != nil {
 			return err
 		}
-		if len(paths) == 0 {
+		if len(features) == 0 {
 			fmt.Fprintln(out, "nothing is pinned")
 		}
-		for _, p := range paths {
-			fmt.Fprintln(out, p)
+		for _, f := range features {
+			fmt.Fprintln(out, f)
 		}
 		return nil
 	case len(args) == 3 && args[0] == "deploy":

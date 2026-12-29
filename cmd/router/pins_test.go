@@ -13,7 +13,7 @@ import (
 
 func TestPinsSurviveAHubCrash(t *testing.T) {
 	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		io.WriteString(w, `{"paths":["/reports"]}`)
+		io.WriteString(w, `{"features":["reports"]}`)
 	}))
 	client := api.NewClient(hub.URL)
 	file := filepath.Join(t.TempDir(), "pins.json")
@@ -27,7 +27,7 @@ func TestPinsSurviveAHubCrash(t *testing.T) {
 	if err := pins.refresh(context.Background(), client, "deepvisor"); err == nil {
 		t.Fatal("want an error while the hub is down")
 	}
-	if !pins.usesOld("/reports") {
+	if !pins.has("reports") {
 		t.Error("lost the pin when the hub went down")
 	}
 
@@ -35,7 +35,7 @@ func TestPinsSurviveAHubCrash(t *testing.T) {
 	if err := restarted.load(); err != nil {
 		t.Fatal(err)
 	}
-	if !restarted.usesOld("/reports") {
+	if !restarted.has("reports") {
 		t.Error("lost the pin after a restart")
 	}
 }

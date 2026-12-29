@@ -37,15 +37,15 @@ CREATE UNIQUE INDEX IF NOT EXISTS one_open_plan
 -- What is rolled back right now.
 CREATE TABLE IF NOT EXISTS pins (
 	service TEXT NOT NULL,
-	path    TEXT NOT NULL,
-	PRIMARY KEY (service, path)
+	feature TEXT NOT NULL,
+	PRIMARY KEY (service, feature)
 );
 
 -- Everything that ever happened to a pin. Rows are only added.
 CREATE TABLE IF NOT EXISTS pin_events (
 	id         INTEGER PRIMARY KEY AUTOINCREMENT,
 	service    TEXT NOT NULL,
-	path       TEXT NOT NULL,
+	feature    TEXT NOT NULL,
 	action     TEXT NOT NULL CHECK (action IN ('pinned', 'unpinned')),
 	reason     TEXT NOT NULL,
 	created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP

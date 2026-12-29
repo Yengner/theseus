@@ -1,0 +1,8 @@
+{
+  "campaigns": {
+    "paths": ["/campaigns"]
+  },
+  "reports": {
+    "paths": ["/reports", "/api/reports"]
+  }
+}

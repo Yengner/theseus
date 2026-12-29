@@ -4,20 +4,19 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
-	"path"
 	"strings"
 
 	"github.com/Yengner/theseus/internal/api"
 )
 
 func (h *Hub) handlePins(w http.ResponseWriter, r *http.Request) {
-	paths, err := h.Pins(r.PathValue("service"))
+	features, err := h.Pins(r.PathValue("service"))
 	if err != nil {
 		serverError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(api.PinList{Paths: paths}); err != nil {
+	if err := json.NewEncoder(w).Encode(api.PinList{Features: features}); err != nil {
 		log.Printf("write pins: %v", err)
 	}
 }
@@ -27,9 +26,8 @@ func (h *Hub) handleChangePin(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	// Clean removes extras like a last slash, which would never match a page.
-	if !strings.HasPrefix(in.Path, "/") || path.Clean(in.Path) != in.Path {
-		http.Error(w, "path must look like /reports", http.StatusBadRequest)
+	if in.Feature == "" || strings.Contains(in.Feature, "/") {
+		http.Error(w, "feature must be a name like reports", http.StatusBadRequest)
 		return
 	}
 	if in.Reason == "" {
@@ -42,10 +40,10 @@ func (h *Hub) handleChangePin(w http.ResponseWriter, r *http.Request) {
 		change = h.Pin
 	}
 	service := r.PathValue("service")
-	if err := change(service, in.Path, in.Reason); err != nil {
+	if err := change(service, in.Feature, in.Reason); err != nil {
 		serverError(w, err)
 		return
 	}
-	log.Printf("%s: %s pinned=%v: %s", service, in.Path, in.Pinned, in.Reason)
+	log.Printf("%s: %s pinned=%v: %s", service, in.Feature, in.Pinned, in.Reason)
 	w.WriteHeader(http.StatusNoContent)
 }

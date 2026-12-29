@@ -1,10 +1,18 @@
 package main
 
-import "testing"
+import (
+	"testing"
 
-func TestUsesOld(t *testing.T) {
+	"github.com/Yengner/theseus/internal/routes"
+)
+
+func TestHas(t *testing.T) {
 	pins := &pinList{}
-	pins.paths.Store(&[]string{"/reports", "/api/reports"})
+	pins.features.Store(&[]string{"reports"})
+	table := routes.NewTable(routes.Map{
+		"reports":   {Paths: []string{"/reports", "/reports/details", "/api/reports/csv"}},
+		"campaigns": {Paths: []string{"/campaigns", "/campaigns/reports/[id]"}},
+	})
 	tests := []struct {
 		path string
 		want bool
@@ -19,8 +27,8 @@ func TestUsesOld(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.path, func(t *testing.T) {
-			if got := pins.usesOld(tt.path); got != tt.want {
-				t.Errorf("usesOld(%q) = %v, want %v", tt.path, got, tt.want)
+			if got := pins.has(table.Feature(tt.path)); got != tt.want {
+				t.Errorf("%s: got %v, want %v", tt.path, got, tt.want)
 			}
 		})
 	}

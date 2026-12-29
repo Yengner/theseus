@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -17,9 +16,9 @@ import (
 
 // pinList is the router's own copy of what goes to the old version.
 type pinList struct {
-	mu    sync.Mutex // one refresh at a time
-	file  string     // the last list we got, kept for restarts
-	paths atomic.Pointer[[]string]
+	mu       sync.Mutex // one refresh at a time
+	file     string     // the last list we got, kept for restarts
+	features atomic.Pointer[[]string]
 }
 
 // load reads the list saved before the last restart.
@@ -28,11 +27,11 @@ func (l *pinList) load() error {
 	if err != nil {
 		return err
 	}
-	var paths []string
-	if err := json.Unmarshal(data, &paths); err != nil {
+	var features []string
+	if err := json.Unmarshal(data, &features); err != nil {
 		return err
 	}
-	l.paths.Store(&paths)
+	l.features.Store(&features)
 	return nil
 }
 
@@ -40,21 +39,21 @@ func (l *pinList) load() error {
 func (l *pinList) refresh(ctx context.Context, hub *api.Client, service string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	paths, err := hub.Pins(ctx, service)
+	features, err := hub.Pins(ctx, service)
 	if err != nil {
 		return err
 	}
-	if last := l.paths.Load(); last != nil && slices.Equal(*last, paths) {
+	if last := l.features.Load(); last != nil && slices.Equal(*last, features) {
 		return nil
 	}
-	l.paths.Store(&paths)
-	log.Printf("on the old version now: %v", paths)
-	return l.save(paths)
+	l.features.Store(&features)
+	log.Printf("on the old version now: %v", features)
+	return l.save(features)
 }
 
 // save writes a new file, then swaps it in, so a crash can't leave half a file.
-func (l *pinList) save(paths []string) error {
-	data, err := json.Marshal(paths)
+func (l *pinList) save(features []string) error {
+	data, err := json.Marshal(features)
 	if err != nil {
 		return err
 	}
@@ -76,23 +75,16 @@ func (l *pinList) watch(ctx context.Context, hub *api.Client, service string) {
 	}
 }
 
-// usesOld reports whether a path belongs to something pinned.
-func (l *pinList) usesOld(path string) bool {
-	for _, p := range *l.paths.Load() {
-		if path == p || strings.HasPrefix(path, p+"/") {
-			return true
-		}
-	}
-	return false
+// has reports whether a feature is pinned.
+func (l *pinList) has(feature string) bool {
+	return slices.Contains(*l.features.Load(), feature)
 }
 
-// pinFeature pins every address of a feature, so no half gets left behind.
-func (l *pinList) pinFeature(ctx context.Context, hub *api.Client, service, feature, reason string) error {
-	for _, path := range features[feature] {
-		change := api.PinChange{Path: path, Pinned: true, Reason: reason}
-		if err := hub.ChangePin(ctx, service, change); err != nil {
-			return err
-		}
+// pin sends a feature to the old version.
+func (l *pinList) pin(ctx context.Context, hub *api.Client, service, feature, reason string) error {
+	change := api.PinChange{Feature: feature, Pinned: true, Reason: reason}
+	if err := hub.ChangePin(ctx, service, change); err != nil {
+		return err
 	}
 	return l.refresh(ctx, hub, service)
 }

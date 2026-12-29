@@ -10,20 +10,20 @@ func TestPins(t *testing.T) {
 
 	// Each step runs in order against the same hub.
 	steps := []struct {
-		name   string
-		change func(service, path, reason string) error
-		path   string
-		pins   []string
-		events int
+		name    string
+		change  func(service, feature, reason string) error
+		feature string
+		pins    []string
+		events  int
 	}{
-		{"pin reports", h.Pin, "/reports", []string{"/reports"}, 1},
-		{"pin it again", h.Pin, "/reports", []string{"/reports"}, 1},
-		{"pin another", h.Pin, "/api/reports", []string{"/api/reports", "/reports"}, 2},
-		{"unpin reports", h.Unpin, "/reports", []string{"/api/reports"}, 3},
-		{"unpin it again", h.Unpin, "/reports", []string{"/api/reports"}, 3},
+		{"pin reports", h.Pin, "reports", []string{"reports"}, 1},
+		{"pin it again", h.Pin, "reports", []string{"reports"}, 1},
+		{"pin another", h.Pin, "campaigns", []string{"campaigns", "reports"}, 2},
+		{"unpin reports", h.Unpin, "reports", []string{"campaigns"}, 3},
+		{"unpin it again", h.Unpin, "reports", []string{"campaigns"}, 3},
 	}
 	for _, s := range steps {
-		if err := s.change("deepvisor", s.path, "test"); err != nil {
+		if err := s.change("deepvisor", s.feature, "test"); err != nil {
 			t.Fatalf("%s: %v", s.name, err)
 		}
 		pins, err := h.Pins("deepvisor")
@@ -49,7 +49,7 @@ func TestPinNeedsItsRecord(t *testing.T) {
 	if _, err := h.db.Exec(`DROP TABLE pin_events`); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.Pin("deepvisor", "/reports", "test"); err == nil {
+	if err := h.Pin("deepvisor", "reports", "test"); err == nil {
 		t.Fatal("want an error")
 	}
 	pins, err := h.Pins("deepvisor")
