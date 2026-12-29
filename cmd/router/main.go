@@ -134,6 +134,10 @@ func main() {
 	names := slices.Sorted(maps.Keys(features))
 	go visits.watch(names, 0.01, broken) // 1 visit in 100 failing is normal
 
+	go sendReports(ctx, hub, *service, func() api.RouterReport {
+		return newReport(features, visits, newApp, oldApp)
+	})
+
 	router := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
 		feature := table.Feature(path)

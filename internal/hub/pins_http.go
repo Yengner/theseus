@@ -35,11 +35,14 @@ func (h *Hub) handleChangePin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	change := h.Unpin
+	service := r.PathValue("service")
+	change := h.Unpin // always allowed, so you can clean up a feature that's gone
 	if in.Pinned {
+		if !h.knowsFeature(w, service, in.Feature) {
+			return
+		}
 		change = h.Pin
 	}
-	service := r.PathValue("service")
 	if err := change(service, in.Feature, in.Reason); err != nil {
 		serverError(w, err)
 		return

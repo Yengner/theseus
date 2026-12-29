@@ -50,6 +50,13 @@ CREATE TABLE IF NOT EXISTS pin_events (
 	reason     TEXT NOT NULL,
 	created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- What each router saw last. One row per service.
+CREATE TABLE IF NOT EXISTS routers (
+	service    TEXT PRIMARY KEY,
+	body       TEXT NOT NULL,
+	updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 `
 
 // Open opens the hub's database file, creating it if needed
