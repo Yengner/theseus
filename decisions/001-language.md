@@ -24,6 +24,13 @@ Go, for all three programs.
      planner, docker, health
 ```
 
+| Program | Responsibility |
+|---|---|
+| `cmd/theseus` | CLI that lets you control Theseus |
+| `cmd/hub` | Central server that stores state and coordinates decisions |
+| `cmd/agent` | Manages running containers and executes deployment plans |
+| `cmd/router` | Routes traffic and monitors feature health |
+
 ## Why
 
 - It builds to a single file. Putting the agent on a server means copying that file over.

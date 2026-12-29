@@ -1,0 +1,43 @@
+# Hub and planner
+
+[Architecture](architecture.md) · [Hub entry point](../cmd/hub/main.go)
+
+The hub remembers what you asked for and what the agent last saw.
+Those can differ for a while. A successful deploy request means the hub
+recorded your choice. Check `theseus status shop` to see what actually ran.
+
+```text
+CLI                   Hub                         Agent
+ │                     │                            │
+ ├── want v2 ─────────►│                            │
+ │                     │◄── running v1, healthy ────┤
+ │                     ├── plan v1 to v2 ──────────►│
+ │                     │                            │ replace container
+ │                     │◄── plan result ────────────┤
+ │                     │◄── next heartbeat ─────────┤
+ └── read status ─────►│                            │
+```
+
+## When does the planner create work?
+
+The [planner](../internal/planner/planner.go) compares the requested image,
+the latest report and any open plan. Health alone doesn't trigger a deploy.
+
+| Situation | Decision |
+|---|---|
+| No desired image | Do nothing. |
+| No agent report yet | Wait for a heartbeat. |
+| Running image matches the request | Cancel a stale plan pointing elsewhere, otherwise do nothing. |
+| Images differ and a plan is open | Wait instead of creating a second plan. |
+| Images differ and no plan is open | Create a plan. |
+
+## What survives a restart?
+
+The hub listens on `127.0.0.1:7070` and uses `theseus.db` by default.
+[SQLite storage](../internal/hub/store.go) keeps deployment state across restarts.
+The [router report](../internal/hub/router.go) is replaced on each update,
+so check its age before trusting it.
+
+Open `http://127.0.0.1:7070/apps/shop` for the dashboard.
+[Status](../internal/hub/status.go) answers “what's deployed?” while the
+[overview](../internal/hub/dashboard.go) answers “what's happening to traffic?”

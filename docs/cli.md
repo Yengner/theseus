@@ -1,0 +1,47 @@
+# CLI and feature maps
+
+[Architecture](architecture.md) · [CLI source](../cmd/theseus/main.go)
+
+Start with the task. Some commands inspect the app on disk, while others
+ask the hub to read or change a service.
+
+| Command | What happens |
+|---|---|
+| `theseus key` | Creates the local key once. It won't replace an existing key. |
+| `theseus deploy shop shop:v2` | Asks the hub to make v2 the desired image. |
+| `theseus status shop` | Shows the desired image, last agent report and plan history. |
+| `theseus pin shop reports "page fails"` | Sends reports traffic to old. |
+| `theseus pins shop` | Lists pinned features. |
+| `theseus unpin shop reports "fixed"` | Removes the override so normal routing resumes. |
+
+The CLI uses `http://127.0.0.1:7070` by default. Set `THESEUS_HUB` to
+change its destination. See [API access](api.md#access) before sending a key.
+
+## How a path becomes a feature
+
+```text
+Next.js app ── theseus init ──► theseus.yaml
+                                     │
+                              review the groups
+                                     │
+                                theseus map
+                                     ▼
+                              theseus.map.json ──► Router
+```
+
+Run these commands in the app you're mapping. Use `theseus routes` to see
+which feature owns each address and `theseus check` to catch mismatches.
+For example, a reports page and its data endpoint may need to move together.
+
+- `merge <into> <from>...` groups features or renames one.
+- `share <feature>` reserves a switch for a person. `unshare` allows automatic switching again.
+- After editing the groups, regenerate the map and restart the router so it loads the changes.
+
+## What changed between commits?
+
+`theseus fingerprint [commit]` gives each feature a short code based on its
+entry files and the local files they import. A shared helper can change
+several fingerprints. `theseus changed <old> [new]` compares two revisions.
+
+Follow the code through [route discovery](../internal/routes),
+[Git access](../internal/gitrepo) and [fingerprinting](../internal/fingerprint).

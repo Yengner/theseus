@@ -1,0 +1,41 @@
+# How Theseus works
+
+Theseus answers two different questions. Which image should run for a service?
+And when two versions are running, which one should answer a particular request?
+
+```text
+Deploying a service
+
+  CLI ── desired image ──► Hub ◄── heartbeat and result ── Agent
+                           │  └────────── plan ──────────►  │
+                         SQLite                           Docker
+
+Serving a request
+
+  Browser ──► Router ──┬──► new (3001)
+                │      └──► old (3002)
+                │
+                └── sends reports to the hub and reads pins from it
+```
+
+A **service** is an app such as `shop`. A **feature** is a group of paths
+inside it, such as `/reports` and `/api/reports`. A **pin** tells the router
+to use the old version for one feature. The rest of the app can stay on new.
+
+The agent replaces one container at a time. The router expects two versions
+to be available separately. Running `theseus deploy` doesn't set up that pair.
+
+## Where to start
+
+| If you want to know… | Read |
+|---|---|
+| Which commands work locally and which call the hub? | [CLI and feature maps](cli.md) |
+| What travels over HTTP? | [API](api.md) |
+| Who decides whether to deploy? | [Hub and planner](hub.md) |
+| What happens when a container fails? | [Agent and Docker](agent.md) |
+| Why did this page go to old? | [Router](router.md) |
+| Which version should become the next backup? | [Shipping design](ship.md) |
+
+The programs start in [cmd](../cmd). They share Go packages in
+[internal](../internal). The [decision records](../decisions) explain why
+the design changed over time.
