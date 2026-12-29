@@ -133,8 +133,11 @@ func main() {
 		return true
 	})
 
+	oldVisits := newTracker()
+	go oldVisits.watch(nil, nil) // nothing to switch to, so it only forgets old visits
+
 	go sendReports(ctx, hub, *service, func() api.RouterReport {
-		return newReport(features, visits, rescues, newApp, oldApp)
+		return newReport(features, visits, oldVisits, pins, rescues, newApp, oldApp)
 	})
 
 	router := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -152,7 +155,7 @@ func main() {
 		case v == newApp:
 			serve(v.handler, w, r, feature, visits.add)
 		default:
-			v.handler.ServeHTTP(w, r)
+			serve(v.handler, w, r, feature, oldVisits.add)
 		}
 	})
 

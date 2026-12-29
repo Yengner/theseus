@@ -113,11 +113,12 @@ function draw(o) {
     rate(b) - rate(a) || b.visits - a.visits || a.name.localeCompare(b.name));
   $("planks").replaceChildren(...features.map(f => {
     const pin = pins.get(f.name);
-    const card = el("div", "", "plank" + (pin ? " old" : f.errors ? " failing" : ""));
+    const card = el("div", "", "plank" + (pin ? " old" : "") + (f.errors ? " failing" : ""));
     const top = el("div");
     top.append(el("b", f.name), el("span", (f.shared ? "shared, " : "") + (pin ? "old" : "new"), pin ? "" : "soft"));
-    card.append(top, el("p", pin ? pin.reason
-      : f.visits ? f.errors + " of " + f.visits + " visits failed"
+    card.append(top);
+    if (pin) card.append(el("p", pin.reason));
+    card.append(el("p", f.visits ? f.errors + " of " + f.visits + " visits failed"
       : "No visits in the last minute"));
     return card;
   }));
