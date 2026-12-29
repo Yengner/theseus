@@ -55,3 +55,27 @@ pair through an outage.
 When the pair changes, the router updates old first, then new. It checks
 both addresses, clears the two visit counters and includes the active
 pair in its reports. See [how to switch copies](ship.md).
+
+## Recovering a switch
+
+The router stores three files under `.theseus/` in its working directory.
+Restart it from that same directory. Give each router its own directory
+because the filenames are shared across service names.
+
+| File | What it remembers |
+|---|---|
+| `versions.json` | The last pair of commits and ports. |
+| `pins.json` | The hub's most recent list of confirmed pins. |
+| `holds.json` | Features that passed the trial on old but still need a confirmed pin, with the reason for each switch. |
+
+Suppose reports passes its trial during a hub outage. The router writes
+`{"reports":"5 of 26 visits failed"}` to the holds file. A restart restores
+reports to old for reads and writes. Trials still in progress aren't saved.
+Every two seconds the router retries pending pins. Once the hub accepts
+reports and the router refreshes its pin list, the router removes that
+hold. With no pending switches the file contains `{}`.
+
+A missing holds file is normal on first startup. If the file can't be read
+or decoded, startup stops. Inspect the file and restore a valid copy before
+restarting. If saving fails while serving traffic, the router logs the
+error and keeps the switch in memory. See [Decision 012](../decisions/012-remember-switches.md).

@@ -129,6 +129,10 @@ func main() {
 	rescues := newRescuer(func(feature, reason string) error {
 		return pins.pin(ctx, hub, *service, feature, reason)
 	})
+	rescues.file = ".theseus/holds.json"
+	if err := rescues.load(); err != nil {
+		log.Fatal("can't read the saved switches: ", err)
+	}
 	go rescues.watch()
 
 	go visits.watch(slices.Collect(maps.Keys(features)), func(feature, why string) bool {

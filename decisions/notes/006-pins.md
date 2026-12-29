@@ -30,4 +30,4 @@ at startup, it tries the saved copy. Without either source it refuses
 to start because it can't tell which features must stay on old.
 
 An automatic switch waiting for the hub to save it is a separate case.
-See the [proposed recovery file](009-save_auto_switch.md).
+See the [saved switches](009-save_auto_switch.md).

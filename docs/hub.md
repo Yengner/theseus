@@ -54,3 +54,14 @@ service in SQLite. Each copy needs a commit and a distinct port from
 | Which pair did the router last report? | `running` in `GET /v1/services/shop/router` |
 
 These can briefly differ while the router picks up a [manual change](ship.md).
+
+## Reading the dashboard
+
+At `/apps/<service>`, a label such as `new (abc123) is up` identifies the
+commit from the latest router report. A missing or unknown commit leaves
+just the role and health. After ten seconds without a report, the last
+known commit stays visible and health changes to unknown.
+
+The dashboard shows confirmed pins. During an outage, a [local hold](router.md#recovering-a-switch)
+can already be serving traffic. The history records when the hub accepted
+the pin, which may be later than the switch.

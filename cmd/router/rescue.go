@@ -1,8 +1,11 @@
 package main
 
 import (
+	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
+	"os"
 	"sync"
 	"time"
 )
@@ -30,7 +33,8 @@ type rescue struct {
 
 // rescuer moves broken features back to the old version.
 type rescuer struct {
-	pin func(feature, reason string) error // saves the switch in the hub
+	pin  func(feature, reason string) error // saves the switch in the hub
+	file string                             // switches the hub has yet to confirm
 
 	mu     sync.Mutex
 	active map[string]*rescue
@@ -88,6 +92,7 @@ func (rs *rescuer) result(feature string, status int) {
 	}
 	log.Printf("%s works on old, switching", feature)
 	r.stage = holding
+	rs.save()
 }
 
 // stuck reports whether old failed too, so there's nothing left to try.
@@ -119,6 +124,7 @@ func (rs *rescuer) tick(now time.Time) {
 		}
 		rs.mu.Lock()
 		delete(rs.active, name) // the hub's pin takes over
+		rs.save()
 		rs.mu.Unlock()
 	}
 }
@@ -135,4 +141,49 @@ func (rs *rescuer) switching(feature string) bool {
 	defer rs.mu.Unlock()
 	r := rs.active[feature]
 	return r != nil && r.stage != resting
+}
+
+// save records switches still waiting for the hub. The caller holds mu.
+func (rs *rescuer) save() {
+	if rs.file == "" {
+		return
+	}
+
+	holds := make(map[string]string)
+	for name, r := range rs.active {
+		if r.stage == holding {
+			holds[name] = r.why
+		}
+	}
+
+	if err := saveJSON(rs.file, holds); err != nil {
+		log.Println("couldn't save switches, a restart may restore the wrong list:", holds, err)
+	}
+}
+
+// load restores switches before the router starts taking requests.
+func (rs *rescuer) load() error {
+	data, err := os.ReadFile(rs.file)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil // No switches have been saved yet.
+	}
+	if err != nil {
+		return err
+	}
+
+	var holds map[string]string
+	if err := json.Unmarshal(data, &holds); err != nil {
+		return err
+	}
+	if holds == nil {
+		return errors.New("expected a map of features and reasons in holds.json")
+	}
+
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	for name, why := range holds {
+		log.Printf("%s is still on old (%s), waiting for the hub", name, why)
+		rs.active[name] = &rescue{stage: holding, why: why}
+	}
+	return nil
 }

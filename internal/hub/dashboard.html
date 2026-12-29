@@ -84,7 +84,9 @@ function draw(o) {
   document.body.classList.toggle("stale", stale);
 
   for (const [id, up] of [["new", r.new_up], ["old", r.old_up]]) {
-    $(id).textContent = id + (stale ? ": unknown" : up ? " is up" : " is down");
+    const commit = r.running?.[id]?.commit;
+    const label = !commit || commit === "unknown" ? id : id + " (" + commit + ")";
+    $(id).textContent = label + (stale ? ": unknown" : up ? " is up" : " is down");
     $(id).className = stale ? "soft" : up ? "good" : "bad";
   }
   $("heard").textContent = "Router heard from " + ago(o.seconds_ago);
