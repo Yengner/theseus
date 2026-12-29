@@ -1,7 +1,8 @@
 # How Theseus works
 
-Theseus answers two different questions. Which image should run for a service?
-And when two versions are running, which one should answer a particular request?
+When I follow a request through the code, I start by asking what I'm
+trying to change. Am I replacing a container, shipping a commit, or just
+moving reports back to the old copy?
 
 ```text
 Deploying a service
@@ -32,7 +33,7 @@ to be available separately. Running `theseus deploy` doesn't set up that pair.
 
 ## Where to start
 
-| If you want to know… | Read |
+| My question | Where I look |
 |---|---|
 | Which commands work locally and which call the hub? | [CLI and feature maps](cli.md) |
 | What travels over HTTP? | [API](api.md) |

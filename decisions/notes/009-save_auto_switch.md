@@ -1,58 +1,57 @@
-# 009: Save automatic switches before the hub does
+# 009: What if I restart the router while the hub is down?
 
 Date: 2026-12-29
+
 Status: accepted
 
-## Problem
+## The part I missed
 
-The router can move a broken feature to old while the hub is down. Previously, that
-switch lived only in memory until the hub saved it.
+Say reports breaks on new while the hub is down. The router tries old,
+reports works again, and everything looks fine. Then I restart the router.
 
-A restart during the outage used to have three consequences.
+Where does it find out that reports needs to stay on old?
 
-1. The router forgot the switch.
-2. People went back to the broken page.
-3. The router needed at least 20 fresh visits to judge the feature again.
+It used to have no way to know. The switch lived in memory and the hub
+had never heard about it. I'd be back on the broken page waiting for
+another 20 visits before the router could even judge it again.
 
-## Decision
+## Why I need two files
 
-Write the switch to a file as soon as the router makes it.
+I could put reports in `pins.json`, but the first refresh from the hub
+would replace that file. The hub would send exactly the list it had
+before the outage, with reports missing.
 
-- File: `.theseus/holds.json`
-- Contents: each feature and why it was switched, like
-  `{"reports": "5 of 26 visits failed"}`
+So I keep the two lists separate.
 
-## How it works
+- `.theseus/pins.json` is the last list I got from the hub.
+- `.theseus/holds.json` is what the router still needs to tell the hub.
 
-1. Old passes the test, so the router moves the feature to old.
-2. The router writes the feature to `holds.json`.
-3. When the hub is reachable, the router saves the pin there.
-4. After the hub confirms, the router removes the feature from `holds.json`.
-5. When the router starts, it reads `holds.json` and keeps those features on old.
+A hold can be as small as `{"reports":"5 of 26 visits failed"}`. I keep
+the reason so it turns up in the dashboard history after the retry.
 
-## Why a separate file
+## How I check it
 
-`pins.json` is a copy of the hub's list. When the hub comes back, its list
-replaces that file, and a switch the hub never heard about would be erased.
+1. Take the hub down and let reports pass its trial on old.
+2. Check that reports is in `holds.json`. Restart the router from the
+   same directory while the hub is still down.
+3. The first visit to reports should go to old. I shouldn't need to
+   trigger the failure all over again.
+4. Bring the hub back. Once the pin is saved and the list refreshes,
+   reports should be in `pins.json` and the holds file should contain
+   `{}` if that was the only hold.
 
-## Rules
+The time in history is when the hub accepted the pin. If I'm trying to
+work out when the failure started, I need the router logs too.
 
-- Write a new file, then swap it in, so a crash can't leave half a file.
-- If the file can't be written, switch anyway and log it. Helping users comes first.
-- Remove a feature only after the hub confirms. Saving the same pin twice is safe.
-- A missing file means there are no saved holds. A damaged file stops startup.
-- The caller holds the rescue mutex while saving. Taking it again inside
-  `save` would block the router.
+## Details I want to remember
 
-## Tests
+- I write a temporary file and rename it so a restart can't pick up half
+  a write. A missing file is fine on first startup. A damaged file stops
+  startup because I can't tell which features are safe on new.
+- If a write fails, the switch still works in memory. I check the log
+  before restarting. Sending the same pin twice is safe.
+- `result` and `tick` already hold the mutex when they call `save`.
+  Locking it again inside `save` would leave the router waiting on itself.
+- Manual `theseus pin` still needs the hub.
 
-- Hub down, feature switches, router restarts: the feature is still on old.
-- Hub comes back: the pin is in the hub, and `holds.json` is empty.
-- The file can't be written: the feature still switches.
-
-See [the recovery tests](../../cmd/router/holds_test.go) and [Decision 012](../012-remember-switches.md).
-
-## Not fixed by this
-
-- The hub's history shows when the hub came back, not when the switch happened.
-- `theseus pin` still needs the hub.
+[Recovery tests](../../cmd/router/holds_test.go) · [Decision 012](../012-remember-switches.md)

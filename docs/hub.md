@@ -2,9 +2,10 @@
 
 [Architecture](architecture.md) · [Hub entry point](../cmd/hub/main.go)
 
-The hub remembers what you asked for and what the agent last saw.
-Those can differ for a while. A successful deploy request means the hub
-recorded your choice. Check `theseus status shop` to see what actually ran.
+If I ask for v2 and still see v1, did the deploy fail? I can't tell from
+the CLI response alone. It tells me the hub saved my request. For a
+sample service called `shop`, I check `theseus status shop` for the agent's
+last report and the outcome of the plan.
 
 ```text
 CLI                   Hub                         Agent

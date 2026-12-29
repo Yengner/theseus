@@ -1,16 +1,18 @@
-# Commands
+# Commands I use while testing
 
-Run `theseus` by itself to see the list for your version.
+If a command here doesn't work, I run `theseus` by itself to see what I
+actually installed. When I've changed the CLI, I often just need to
+rebuild it from the Theseus repo.
 
 ## First run
 
-Install with `go install ./cmd/theseus` from the Theseus repository.
-Run `theseus key` once before starting the hub, router or agent.
+I run `go install ./cmd/theseus` from the Theseus repo, then `theseus key`
+before starting the hub, router or agent.
 It creates `~/.theseus/key` without printing or replacing the secret.
 
 ## Set up an app
 
-Run these inside your app's folder. They read your last commit, so commit first.
+I run these from Deepvisor. I commit new pages first so the scan can see them.
 
 | Command | What it does |
 |---|---|
@@ -22,21 +24,21 @@ Run these inside your app's folder. They read your last commit, so commit first.
 | `theseus unshare <feature>` | Theseus can switch it |
 | `theseus map` | Runs `check`, then writes `theseus.map.json` for the router |
 
-`merge`, `share`, and `unshare` rewrite `theseus.yaml`, so comments you added by
-hand are lost.
+`merge`, `share`, and `unshare` rewrite `theseus.yaml`, so I lose any comments
+I added by hand.
 
-After you add or move a page, run `theseus check` and `theseus map` again.
+After I add or move a page, I run `theseus check` and `theseus map` again.
 
 ## See what changed
 
-Run these inside your app's folder.
+I run these from the app repo when I'm trying to figure out why two features changed together.
 
 | Command | What it does |
 |---|---|
 | `theseus changed <old> [new]` | Shows which features changed between two commits |
 | `theseus fingerprint [commit]` | Shows a code for each feature. The same code means the same files |
 
-These don't look at package updates, so "same" isn't a promise if you changed
+These don't look at package updates, so "same" isn't a promise if I changed
 `package.json`.
 
 ## Build and ship
@@ -67,7 +69,7 @@ theseus pin deepvisor reports "wrong totals"
 theseus unpin deepvisor reports "fixed the totals"
 ```
 
-A pin stays until you remove it. The hub lists confirmed pins only.
+A pin stays until I remove it. The hub lists confirmed pins only.
 During an outage the router saves pending automatic switches in
 `.theseus/holds.json` and retries them when the hub comes back.
 
@@ -87,7 +89,7 @@ Run these from the Theseus folder.
 | `go run ./cmd/hub` | Starts the hub and dashboard on port 7070 |
 | `go run ./cmd/router -service <name> -map <file>` | Starts the router on port 8090 |
 | `go run ./cmd/agent` | Starts the agent |
-| `go run ./cmd/fakeapp -port 3001 -break /reports` | Starts a stand-in app you can break |
+| `go run ./cmd/fakeapp -port 3001 -break /reports` | Starts a stand-in app with broken reports |
 
 The default ports are 3001 for new and 3002 for old. The router follows
 the pair saved in the hub. Restart from the same working directory to

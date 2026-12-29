@@ -2,8 +2,11 @@
 
 [Architecture](architecture.md) · [CLI source](../cmd/theseus/main.go)
 
-Start with the task. Some commands inspect the app on disk, while others
-ask the hub to read or change a service.
+When I add a page to Deepvisor, I want to know which feature owns it.
+If I move reports to old, will the API it calls move too?
+
+The [command list](commands.md) has the full syntax. Here I use `shop` as
+a sample service so I can trace one request through the code.
 
 | Command | What happens |
 |---|---|
@@ -34,7 +37,7 @@ Next.js app ── theseus init ──► theseus.yaml
                               theseus.map.json ──► Router
 ```
 
-Run these commands in the app you're mapping. Use `theseus routes` to see
+From the app repo I run `theseus routes` to see
 which feature owns each address and `theseus check` to catch mismatches.
 For example, a reports page and its data endpoint may need to move together.
 

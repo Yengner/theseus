@@ -1,131 +1,106 @@
 # Theseus
 
-**Roll back one broken feature without rolling back your whole app.**
+If I ship a change to Deepvisor and reports breaks, why should I have to
+roll back campaigns too?
 
-Theseus runs two versions of your app side by side, new and old. When a feature
-starts failing on new, it checks that the feature works on old, then sends only
-that feature there. Everything else stays on new.
+That's the question I'm working through with Theseus. I keep two copies
+of the app running and put a Go router in front of them. If reports starts
+failing, the router tries a few reads on the old copy. If they work, the
+reports page and its API move back together. Campaigns stays on new.
 
-It works with a normal Next.js app. You don't have to split it into services.
+I'm testing this locally. The part I most want to get right is what happens
+when something else breaks halfway through a switch.
 
-[How it works](docs/architecture.md) · [Commands](docs/commands.md) · [Shipping](docs/ship.md)
+## Where I pick up
 
-> Theseus is an early project. It has run in front of a real Next.js app on one
-> computer, but not in production.
+| What I'm doing | Where I look |
+|---|---|
+| Getting my bearings | [How the pieces fit](docs/architecture.md) |
+| Checking what the router is actually using | [Deepvisor dashboard](http://127.0.0.1:7070/apps/deepvisor) |
+| Trying to remember a flag | [Commands](docs/commands.md) |
+| Getting ready to ship | [Shipping and recovery](docs/ship.md) |
+| Remembering why I did something | [Decisions](decisions/) and [working notes](decisions/notes/) |
 
-## Try it
+## The quick test I can break
 
-You need Go, a C compiler for SQLite, `curl`, and macOS or Linux. The demo uses a small stand-in
-app, so you don't need your own.
+From the Theseus repo, I use the demo to break reports on purpose. It
+runs a stand-in app and needs ports 7070, 8090, 3001 and 3002 free.
+I leave the first two terminals running.
 
 ```bash
-git clone https://github.com/Yengner/theseus.git
-cd theseus
+# Terminal 1
 demo/start.sh
-```
 
-In a second terminal, start some visitors:
-
-```bash
+# Terminal 2
 demo/visit.sh
-```
 
-Wait about 15 seconds. Then, in a third terminal, simulate a broken reports page:
-
-```bash
+# Terminal 3, after about 15 seconds of visits
 demo/break.sh
 ```
 
-Reports fails for a few seconds, then comes back from the old version. Campaigns
-never leaves new. The dashboard is at http://localhost:7070.
+I watch the second terminal. The important part is **which copy answered**.
+A 200 from both pages could also mean the whole app fell back to old.
 
-## How it works
-
-```mermaid
-flowchart TD
-    V[Visitors] --> R[Router]
-    R --> N[New version]
-    R --> O[Old version]
-    R <-->|pins and reports| H[Hub]
-    C[theseus command] --> H
-    H --> D[Dashboard]
+```text
+              Before       While reports fails       After the switch
+/reports      200 new      500 new                   200 old
+/campaigns    200 new      200 new                   200 new
 ```
 
-- **Router:** every visit goes through it. It knows which feature each address
-  belongs to, counts errors, and picks new or old.
-- **Hub:** remembers what's on old, why, and when it changed.
-- **Dashboard:** shows the commits serving traffic, feature health and which problems need a person.
+If I get a different result, I start with the [router rules](docs/router.md).
+If a port is busy and I can't find the terminal, I check the process
+directly. For example, `lsof -nP -iTCP:7070 -sTCP:LISTEN` tells me who
+has the hub port.
 
-If the hub goes down, the router keeps serving traffic. When a feature
-passes its trial on old, the router saves the switch in `.theseus/holds.json`.
-After a restart in the same directory it restores the switch and retries
-until the hub saves the pin. See [router recovery](docs/router.md#recovering-a-switch).
+## When I'm working on Theseus
 
-### When it switches
-
-A feature moves to old only when all of these are true:
-
-1. It had at least 20 visits in the last minute.
-2. About 11% or more of them failed.
-3. The other features together don't also meet both thresholds.
-4. At most one of ten trial visits to old failed. Only GET and HEAD requests
-   take part in that trial.
-
-Features marked shared, such as login, require a manual switch. The
-dashboard tells you they need you.
-
-## Use it on your app
-
-Install the command from the Theseus folder:
+From this repo I run the tests and install the CLI. I need Go, a C compiler
+for SQLite and curl for the demo.
 
 ```bash
+go test ./...
 go install ./cmd/theseus
 theseus key
 ```
 
-The CLI creates a private key at `~/.theseus/key` and leaves any existing
-key alone. The hub, router and agent read it at startup. Anyone who can
-reach the hub can read status. Changes require the key.
+The key command leaves my existing key alone. Installing the CLI doesn't
+update a hub or router I already have running. If I changed either one,
+I restart it from its usual directory so it finds the same local files.
 
-Then, from your Next.js project:
+## Before I ship Deepvisor
 
-```bash
-theseus init    # find the features and write theseus.yaml
-theseus check   # make sure every address belongs to one feature
-theseus map     # write the file the router reads
-```
-
-`init` reads your code to group pages with the APIs behind them. If a group
-looks wrong, `theseus merge` fixes it. See [all commands](docs/commands.md).
-
-## Ship a commit
-
-Start the [hub and router](docs/commands.md#programs) with two app copies.
-The default ports are 3001 for new and 3002 for old. Once the router is
-reporting, run these from your app's Git repository, replacing `shop` with
-your service name.
+From the Deepvisor repo, with Docker, the hub, the router and both app
+copies running, I check the commit and the backup first.
 
 ```bash
-theseus versions shop
-theseus ready shop
-theseus ship shop
+git status --short
+git log -1 --oneline
+theseus versions deepvisor
+theseus ready deepvisor
 ```
 
-The first two commands show the pair and the backup decision. The third
-builds the latest commit with Docker, checks a third copy on a free port,
-and switches traffic. The router must confirm before Theseus retires a
-copy. See the [shipping guide](docs/ship.md) for prerequisites and recovery.
+`versions` shows what the hub saved. The dashboard shows what the router
+last reported. If they disagree, I wait and check why before moving on.
 
-## What it can't do yet
+**This next command changes traffic.** It builds the last commit, so a
+fix that's only in my working tree won't be in the image.
 
-- It only understands Next.js apps that use the `app/` folder.
-- It can't see wrong data. A page that loads with bad numbers looks healthy, so
-  you switch that one yourself with `theseus pin`.
-- Both versions share one database. A change that old can't read will break the
-  rollback.
-- It counts a visit when it ends, so it doesn't watch long live connections well.
-- The router is a single program. If it goes down, so does the site.
-- One key grants all changes. Keep the hub on loopback because HTTP sends the key in clear text.
-- A disk write failure can leave a switch in memory only. Check the router log before restarting.
+```bash
+theseus ship deepvisor
+```
 
+Afterward I check the commits on the dashboard and open reports myself.
+The router can catch a 500. It can't tell me the totals on a 200 page
+are wrong.
 
+## Things I still have to account for
+
+- Both copies use the same database. Can old still read what new writes?
+- The router counts completed requests. A long-lived connection can hide
+  trouble, and the router itself is still a single point of failure.
+- A hub outage and a router restart are different problems. I wrote down
+  [what has to survive both](decisions/notes/009-save_auto_switch.md).
+- The route scanner understands the Next.js App Router. My notes on
+  grouping pages with their APIs are in [the CLI guide](docs/cli.md).
+- I keep the hub on loopback. Reads are open and one key authorizes all
+  changes. [Why I keep the key in a file](decisions/notes/010-secret-key.md).

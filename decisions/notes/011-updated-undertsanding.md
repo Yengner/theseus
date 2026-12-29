@@ -1,7 +1,8 @@
 # How the CLI, agent and router share the API
 
-Each program creates its own client. They all import the same Go package,
-so they agree on what the hub expects and what it sends back.
+When I see `api.NewClient` in three different programs, it helps to draw
+where the clients live. Each program gets its own client in memory.
+What they share is the Go code that describes the messages.
 
 ```text
 CLI                Agent              Router
@@ -21,4 +22,4 @@ For example, the router builds a report and calls `SendRouterReport`.
 The hub reads that report and saves it. The CLI can ask the hub for
 information without opening the database itself.
 
-See the [API guide](../../docs/api.md) for all five files and their endpoints.
+See the [API guide](../../docs/api.md) when I need to find the method behind an endpoint.

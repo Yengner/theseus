@@ -2,17 +2,18 @@
 
 [Architecture](architecture.md) · [Decision 009](../decisions/009-ship.md)
 
-Run these commands from the app's Git repository. Use the same service
-name as the router. This example uses Deepvisor.
+Before I ship Deepvisor, I want to know which commit will go live and
+which copy I'll have left if reports breaks. From the Deepvisor repo I
+check the current pair and the backup decision first.
 
 ```bash
 theseus versions deepvisor
 theseus ready deepvisor
-theseus ship deepvisor
 ```
 
-The first two commands only read state. The third builds the last commit
-and changes live traffic. Run one switch at a time for the service.
+Those checks leave traffic alone. Once I've checked the prerequisites
+below, I run `theseus ship deepvisor`. It builds the last commit and
+switches traffic. I let one switch finish before starting another.
 
 ## Before shipping
 
@@ -44,7 +45,7 @@ Save both roles in the hub ──► Wait up to 20s for the router
 
 If the commit is already new, the CLI stops before building. A stale
 report also stops the release. If the pair changes during the build,
-the CLI leaves the copies running for you to inspect.
+the CLI leaves the copies running so I can inspect them.
 
 ## Which version becomes the backup?
 
@@ -88,12 +89,12 @@ curl -s http://127.0.0.1:7070/v1/services/deepvisor/overview
 docker ps -a --filter label=theseus.service=deepvisor
 ```
 
-A copy you started by hand may still be running. Theseus only removes a
+A copy I started by hand may still be running. Theseus only removes a
 container with matching service and port labels. See [Decision 011](../decisions/011-ship-commit.md).
 
 ## Switch copies by hand
 
-Suppose B is on 3001 and C is already running on 3003. Check C directly
+For this example I use a sample service called `shop`. Suppose B is on 3001 and C is already running on 3003. Check C directly
 and make sure B is safe to keep as the backup before choosing this pair.
 
 ```bash
@@ -102,9 +103,9 @@ theseus ready shop
 theseus use shop c@3003 b@3001
 ```
 
-Replace `c` and `b` with your commits. The first argument after the service
+I use the actual commit IDs in place of `c` and `b`. The first argument after the service
 is new and the second is old. If B failed the check, keep A instead with
-`theseus use shop c@3003 a@3002`. The command leaves the decision to you.
+`theseus use shop c@3003 a@3002`. I have to make that choice myself.
 
 ```text
 use ──► Hub saves C and B ──► Router picks them up on its next poll
