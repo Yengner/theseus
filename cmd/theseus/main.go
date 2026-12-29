@@ -30,6 +30,8 @@ const usage = `usage:
 	theseus share <feature>         only a person can switch it
 	theseus unshare <feature>       let the router switch it
 	theseus key                     make the secret key that changes need
+	theseus versions <service>         show which copy is new and which is old
+	theseus use <service> <new> <old>  switch copies by hand, each like 8a1baf1d02c3@3003
 	theseus ready <service>            show whether new is healthy enough to become old
 	theseus build                   build an image of the last commit
 Set THESEUS_HUB to use a hub other than http://127.0.0.1:7070.`
@@ -96,6 +98,10 @@ func run(args []string, out io.Writer) error {
 		fmt.Fprintf(out, "%s should now run %s\ncheck on it with: theseus status %s\n", service, image, service)
 		return nil
 
+	case len(args) == 2 && args[0] == "versions":
+		return printVersions(ctx, out, client, args[1])
+	case len(args) == 4 && args[0] == "use":
+		return useVersions(ctx, out, client, args[1], args[2], args[3])
 	case len(args) == 2 && args[0] == "ready":
 		return printReady(ctx, out, client, args[1])
 

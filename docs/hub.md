@@ -41,3 +41,16 @@ so check its age before trusting it.
 Open `http://127.0.0.1:7070/apps/shop` for the dashboard.
 [Status](../internal/hub/status.go) answers “what's deployed?” while the
 [overview](../internal/hub/dashboard.go) answers “what's happening to traffic?”
+
+## Which copies are serving traffic?
+
+The [versions endpoint](../internal/hub/versions.go) stores one pair per
+service in SQLite. Each copy needs a commit and a distinct port from
+1024 through 65535. The hub checks the values without contacting the apps.
+
+| To find out… | Read |
+|---|---|
+| Which pair did I request? | `theseus versions shop` |
+| Which pair did the router last report? | `running` in `GET /v1/services/shop/router` |
+
+These can briefly differ while the router picks up a [manual change](ship.md).

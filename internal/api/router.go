@@ -22,6 +22,7 @@ type OnOld struct {
 
 // RouterReport is what the router sees right now.
 type RouterReport struct {
+	Running  Versions        `json:"running"` // what the router really uses
 	NewUp    bool            `json:"new_up"`
 	OldUp    bool            `json:"old_up"`
 	Features []FeatureReport `json:"features"`

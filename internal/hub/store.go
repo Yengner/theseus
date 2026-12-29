@@ -57,6 +57,12 @@ CREATE TABLE IF NOT EXISTS routers (
 	body       TEXT NOT NULL,
 	updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Which running copy is new and which is old. One row per service.
+CREATE TABLE IF NOT EXISTS versions (
+	service TEXT PRIMARY KEY,
+	body    TEXT NOT NULL
+);
 `
 
 // Open opens the hub's database file, creating it if needed

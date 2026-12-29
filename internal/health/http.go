@@ -27,11 +27,11 @@ func New(urls map[string]string) *HTTP {
 
 // Healthy makes one GET request. Any error counts as unhealthy
 func (h *HTTP) Healthy(ctx context.Context, service string) bool {
-	url, ok := h.URLs[service]
-	if !ok {
-		return false
-	}
+	return h.Up(ctx, h.URLs[service])
+}
 
+// Up checks one address directly.
+func (h *HTTP) Up(ctx context.Context, url string) bool {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return false

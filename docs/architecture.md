@@ -12,8 +12,8 @@ Deploying a service
 
 Serving a request
 
-  Browser ──► Router ──┬──► new (3001)
-                │      └──► old (3002)
+  Browser ──► Router ──┬──► new (default 3001)
+                │      └──► old (default 3002)
                 │
                 └── sends reports to the hub and reads pins from it
 ```
@@ -34,7 +34,7 @@ to be available separately. Running `theseus deploy` doesn't set up that pair.
 | Who decides whether to deploy? | [Hub and planner](hub.md) |
 | What happens when a container fails? | [Agent and Docker](agent.md) |
 | Why did this page go to old? | [Router](router.md) |
-| Which version should become the next backup? | [Shipping design](ship.md) |
+| Which version should become the next backup? | [Readiness and manual swaps](ship.md) |
 
 The programs start in [cmd](../cmd). They share Go packages in
 [internal](../internal). The [decision records](../decisions) explain why

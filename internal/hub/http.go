@@ -14,6 +14,9 @@ import (
 // Handler exposes the hub over HTTP.
 func (h *Hub) Handler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/services/{service}/versions", h.handleVersions)
+	mux.HandleFunc("PUT /v1/services/{service}/versions", h.handleSetVersions)
+
 	mux.HandleFunc("PUT /v1/services/{service}/desired", h.handleDesired)
 	mux.HandleFunc("POST /v1/services/{service}/heartbeat", h.handleHeartbeat)
 	mux.HandleFunc("POST /v1/services/{service}/plans/{id}/result", h.handleResult)

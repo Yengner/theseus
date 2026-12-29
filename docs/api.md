@@ -25,6 +25,7 @@ Router receives 204 No Content ◄─────────────┘
 | [api.go](../internal/api/api.go) | Defines Desired, Heartbeat, HeartbeatReply, Plan and Result. A nil plan means there's no work. |
 | [client.go](../internal/api/client.go) | Builds the client. Its send method encodes a supplied body as JSON, sets headers and executes the request. |
 | [pins.go](../internal/api/pins.go) | Sends a PinChange or reads a PinList. |
+| [versions.go](../internal/api/versions.go) | Reads and saves the commit and port for each role. |
 | [router.go](../internal/api/router.go) | Groups FeatureReport entries into a RouterReport and sends it to the hub. |
 | [status.go](../internal/api/status.go) | Describes ServiceStatus and its PlanRecord history. A nil LastSeen means the agent hasn't checked in. |
 
@@ -46,7 +47,9 @@ Each path below starts with `/v1/services/{service}`. For example,
 | PUT | `/pins` | CLI or router calls ChangePin to update one feature. |
 | PUT | `/router` | Router calls SendRouterReport. |
 | GET | `/router` | Reads the latest router report. |
-| GET | `/overview` | Dashboard reads the report, its age and pin details. |
+| GET | `/versions` | CLI and router read the pair saved by the hub. |
+| PUT | `/versions` | CLI calls SetVersions to save both roles together. |
+| GET | `/overview` | Dashboard or ready reads the report, its age and pin details. |
 
 ## Access
 

@@ -7,6 +7,9 @@ ask the hub to read or change a service.
 
 | Command | What happens |
 |---|---|
+| `theseus ready shop` | Explains whether new should become the backup. |
+| `theseus versions shop` | Shows the pair saved by the hub. |
+| `theseus use shop c@3003 b@3001` | Sets new first and old second. See [manual swaps](ship.md). |
 | `theseus key` | Creates the local key once. It won't replace an existing key. |
 | `theseus deploy shop shop:v2` | Asks the hub to make v2 the desired image. |
 | `theseus status shop` | Shows the desired image, last agent report and plan history. |

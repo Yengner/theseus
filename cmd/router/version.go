@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"sync/atomic"
 	"time"
 
@@ -14,12 +16,28 @@ import (
 type version struct {
 	name    string
 	handler http.Handler
+	addr    atomic.Pointer[url.URL] // where it runs, which can change
 	up      atomic.Bool
+}
+
+func newVersion(name string) *version {
+	v := &version{name: name}
+	v.handler = proxyTo(v)
+	return v
+}
+
+// move points the version at another port. Visits already on their way finish where they are.
+func (v *version) move(port int) {
+	v.addr.Store(&url.URL{Scheme: "http", Host: fmt.Sprintf("127.0.0.1:%d", port)})
 }
 
 // check asks once whether the version is up, and logs any change.
 func (v *version) check(ctx context.Context, hc *health.HTTP) {
-	up := hc.Healthy(ctx, v.name)
+	addr := v.addr.Load()
+	up := hc.Up(ctx, addr.String()+"/login")
+	if addr != v.addr.Load() {
+		return // The check finished after a move.
+	}
 	if v.up.Swap(up) != up {
 		log.Printf("%s version is up: %v", v.name, up)
 	}

@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"log"
 	"os"
-	"path/filepath"
+
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -48,22 +48,7 @@ func (l *pinList) refresh(ctx context.Context, hub *api.Client, service string) 
 	}
 	l.features.Store(&features)
 	log.Printf("on the old version now: %v", features)
-	return l.save(features)
-}
-
-// save writes a new file, then swaps it in, so a crash can't leave half a file.
-func (l *pinList) save(features []string) error {
-	data, err := json.Marshal(features)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(l.file), 0o755); err != nil {
-		return err
-	}
-	if err := os.WriteFile(l.file+".tmp", data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(l.file+".tmp", l.file)
+	return saveJSON(l.file, features)
 }
 
 // watch keeps refreshing in the background.

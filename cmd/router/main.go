@@ -14,26 +14,22 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httputil"
-	"net/url"
+
 	"os"
 	"slices"
 	"strings"
 )
 
 // proxyTo returns a handler that forwards requests to one version.
-func proxyTo(name, addr string) *httputil.ReverseProxy {
-	target, err := url.Parse(addr)
-	if err != nil {
-		log.Fatal(err)
-	}
+func proxyTo(v *version) *httputil.ReverseProxy {
 	return &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
-			r.SetURL(target)
+			r.SetURL(v.addr.Load())
 			r.SetXForwarded()
 			r.Out.Host = r.In.Host
 		},
 		ModifyResponse: func(res *http.Response) error {
-			res.Header.Set("X-Theseus-Version", name)
+			res.Header.Set("X-Theseus-Version", v.name)
 			return nil
 		},
 	}
@@ -92,27 +88,33 @@ func main() {
 	}
 	table := routes.NewTable(features)
 
-	newProxy := proxyTo("new", "http://127.0.0.1:3001")
-	oldProxy := proxyTo("old", "http://127.0.0.1:3002")
-	files := withFallback(newProxy, oldProxy)
-
-	newApp := &version{name: "new", handler: newProxy}
-	oldApp := &version{name: "old", handler: oldProxy}
+	newApp, oldApp := newVersion("new"), newVersion("old")
+	files := withFallback(proxyTo(newApp), oldApp.handler)
+	visits, oldVisits := newTracker(), newTracker()
 
 	ctx := context.Background()
-	hc := health.New(map[string]string{
-		"new": "http://127.0.0.1:3001/login",
-		"old": "http://127.0.0.1:3002/login",
-	})
-
-	for _, v := range []*version{newApp, oldApp} {
-		v.check(ctx, hc)
-		go v.watch(ctx, hc)
+	hub := api.NewClient("http://127.0.0.1:7070", secret)
+	hc := health.New(nil)
+	// Start fresh so the last pair's errors don't count against this pair.
+	resetVisits := func() {
+		visits.forgetAll()
+		oldVisits.forgetAll()
 	}
 
-	// pins lists the features that go to the old version.
+	copies := &running{
+		newApp: newApp,
+		oldApp: oldApp,
+		hc:     hc,
+		file:   ".theseus/versions.json",
+		moved:  resetVisits,
+	}
+	copies.start(ctx, hub, *service)
+	go copies.watch(ctx, hub, *service)
+	go newApp.watch(ctx, hc)
+	go oldApp.watch(ctx, hc)
+
 	pins := &pinList{file: ".theseus/pins.json"}
-	hub := api.NewClient("http://127.0.0.1:7070", secret)
+
 	if err := pins.refresh(ctx, hub, *service); err != nil {
 		log.Println("hub:", err)
 		if pins.features.Load() == nil {
@@ -129,7 +131,6 @@ func main() {
 	})
 	go rescues.watch()
 
-	visits := newTracker()
 	go visits.watch(slices.Collect(maps.Keys(features)), func(feature, why string) bool {
 		if features[feature].Shared {
 			log.Printf("%s looks broken (%s). It's shared, so a person has to decide", feature, why)
@@ -139,11 +140,12 @@ func main() {
 		return true
 	})
 
-	oldVisits := newTracker()
 	go oldVisits.watch(nil, nil) // nothing to switch to, so it only forgets old visits
 
 	go sendReports(ctx, hub, *service, func() api.RouterReport {
-		return newReport(features, visits, oldVisits, pins, rescues, newApp, oldApp)
+		report := newReport(features, visits, oldVisits, pins, rescues, newApp, oldApp)
+		report.Running = *copies.current.Load()
+		return report
 	})
 
 	router := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

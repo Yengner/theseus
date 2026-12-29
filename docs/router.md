@@ -12,7 +12,7 @@ Browser ──► Router (8090) ──► Look up the path in theseus.map.json
                                     └── /reports ──► old (3002), pinned
 ```
 
-The router checks each version's `/login` every two seconds. An app can
+The diagram uses the default ports. The router checks each version's `/login` every two seconds. An app can
 pass that check while a single feature fails. That's why the router also
 counts real visits.
 
@@ -43,3 +43,15 @@ a person to make that decision.
 
 For a local experiment, [fakeapp](../cmd/fakeapp/main.go) can return 500
 for a chosen path prefix with `-break` while keeping `/login` healthy.
+
+## What happens when the ports change?
+
+[The router](../cmd/router/running.go) asks the hub for the pair at startup
+and every two seconds. With no pair configured it uses 3001 and 3002.
+If the hub is unreachable at startup, it tries `.theseus/versions.json`
+before falling back to those defaults. A running router keeps its last
+pair through an outage.
+
+When the pair changes, the router updates old first, then new. It checks
+both addresses, clears the two visit counters and includes the active
+pair in its reports. See [how to switch copies](ship.md).

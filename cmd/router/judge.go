@@ -97,3 +97,10 @@ func (t *tracker) forget(feature string) {
 	defer t.mu.Unlock()
 	delete(t.recent, feature)
 }
+
+// forgetAll drops every visit.
+func (t *tracker) forgetAll() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	clear(t.recent)
+}
