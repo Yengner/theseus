@@ -29,11 +29,12 @@ func newReport(features routes.Map, visits, oldVisits *tracker, pins *pinList, r
 			trouble = "It fails on old too, so switching won't help"
 		}
 		r.Features = append(r.Features, api.FeatureReport{
-			Name:    name,
-			Shared:  features[name].Shared,
-			Visits:  own.visits,
-			Errors:  own.errors,
-			Trouble: trouble,
+			Name:      name,
+			Shared:    features[name].Shared,
+			Visits:    own.visits,
+			Errors:    own.errors,
+			Trouble:   trouble,
+			Switching: rescues.switching(name),
 		})
 	}
 	return r

@@ -19,7 +19,6 @@ func main() {
 		log.Fatal(err)
 	}
 
-
 	h, err := hub.Open(*dbPath)
 	if err != nil {
 		log.Fatal(err)

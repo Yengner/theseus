@@ -15,11 +15,11 @@ func RequireKey(secret string, next http.Handler) http.Handler {
 			provided := []byte(r.Header.Get("Authorization"))
 			if subtle.ConstantTimeCompare(provided, expected) != 1 {
 				http.Error(w, "missing or wrong key", http.StatusUnauthorized)
-				return 
-			}		
+				return
+			}
 		}
 		next.ServeHTTP(w, r)
 	}
-	
+
 	return http.HandlerFunc(handleRequest)
 }

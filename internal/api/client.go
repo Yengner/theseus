@@ -136,11 +136,11 @@ func (c *Client) send(ctx context.Context, method, path string, body any) (*http
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	 // reading doesn't need it, so don't send it
+	// reading doesn't need it, so don't send it
 	if c.key != "" && method != http.MethodGet {
 		req.Header.Set("Authorization", "Bearer "+c.key)
 	}
-	
+
 	return c.http.Do(req)
 }
 

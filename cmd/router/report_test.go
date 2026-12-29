@@ -30,3 +30,15 @@ func TestReportSeesTroubleOnOld(t *testing.T) {
 		}
 	}
 }
+
+func TestReportShowsASwitchInProgress(t *testing.T) {
+	pins := &pinList{}
+	pins.features.Store(&[]string{})
+	rescues := newRescuer(nil)
+	rescues.start("reports", "5 of 26 visits failed")
+
+	r := newReport(routes.Map{"reports": {}}, newTracker(), newTracker(), pins, rescues, &version{}, &version{})
+	if !r.Features[0].Switching {
+		t.Error("ship can't tell that reports is being switched")
+	}
+}

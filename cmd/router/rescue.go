@@ -128,3 +128,11 @@ func (rs *rescuer) watch() {
 		rs.tick(now)
 	}
 }
+
+// switching reports whether a feature is on its way to old.
+func (rs *rescuer) switching(feature string) bool {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	r := rs.active[feature]
+	return r != nil && r.stage != resting
+}
