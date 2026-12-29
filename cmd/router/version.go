@@ -12,6 +12,9 @@ import (
 	"github.com/Yengner/theseus/internal/health"
 )
 
+// healthPath is a page that answers 200 when the app works.
+var healthPath = "/login"
+
 // version is one running copy of the app.
 type version struct {
 	name    string
@@ -34,7 +37,7 @@ func (v *version) move(port int) {
 // check asks once whether the version is up, and logs any change.
 func (v *version) check(ctx context.Context, hc *health.HTTP) {
 	addr := v.addr.Load()
-	up := hc.Up(ctx, addr.String()+"/login")
+	up := hc.Up(ctx, addr.String()+healthPath)
 	if addr != v.addr.Load() {
 		return // The check finished after a move.
 	}

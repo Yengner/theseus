@@ -149,18 +149,26 @@ func Merge(cfg *fingerprint.Config, into string, from ...string) error {
 	return nil
 }
 
+func writeSettings(b *strings.Builder, note, name string, s fingerprint.Settings) {
+	if len(s.Args) == 0 {
+		return
+	}
+	fmt.Fprintf(b, "\n# %s\n%s:\n  env_file: %q\n  args:\n", note, name, s.EnvFile)
+	for _, arg := range s.Args {
+		fmt.Fprintf(b, "    - %s\n", arg)
+	}
+}
+
 // Write turns a feature list into the text of theseus.yaml.
 func Write(cfg *fingerprint.Config) string {
 	var b strings.Builder
 
 	fmt.Fprintf(&b, "app: %s\n", cfg.App)
-	if len(cfg.Build.Args) > 0 {
-		b.WriteString("\n# These end up inside the image, so never list a secret.\nbuild:\n")
-		fmt.Fprintf(&b, "  env_file: %q\n  args:\n", cfg.Build.EnvFile)
-		for _, name := range cfg.Build.Args {
-			fmt.Fprintf(&b, "    - %s\n", name)
-		}
+	if cfg.Health != "" {
+		fmt.Fprintf(&b, "health: %q # answers 200 when the app works\n", cfg.Health)
 	}
+	writeSettings(&b, "These end up inside the image, so never list a secret.", "build", cfg.Build)
+	writeSettings(&b, "The app gets these when it starts.", "run", cfg.Run)
 
 	b.WriteString("\n# How imports map to folders.\naliases:\n")
 	for _, prefix := range slices.Sorted(maps.Keys(cfg.Aliases)) {

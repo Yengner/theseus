@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/goccy/go-yaml"
 )
@@ -13,11 +14,13 @@ type Config struct {
 	App      string             `yaml:"app"`
 	Aliases  map[string]string  `yaml:"aliases"` // import prefix -> folder, like "@/" -> "src/"
 	Features map[string]Feature `yaml:"features"`
-	Build    Build              `yaml:"build"`
+	Health   string             `yaml:"health"` // a page that answers 200 when the app works
+	Build    Settings           `yaml:"build"`  // what the image needs while it's being built
+	Run      Settings           `yaml:"run"`    // what the app needs while it runs
 }
 
-// Build says which settings the image needs while it's being built.
-type Build struct {
+// Settings are values to take out of an env file.
+type Settings struct {
 	EnvFile string   `yaml:"env_file"` // where the values are, like .env.local
 	Args    []string `yaml:"args"`     // the names to use, and nothing else
 }
@@ -40,6 +43,12 @@ func LoadConfig(path string) (*Config, error) {
 	// Strict rejects unknown fields, so a typo is an error instead of being ignored.
 	if err := yaml.UnmarshalWithOptions(data, &c, yaml.Strict()); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if c.Health == "" {
+		c.Health = "/login"
+	}
+	if !strings.HasPrefix(c.Health, "/") {
+		return nil, fmt.Errorf("%s: health must start with /, like /login", path)
 	}
 	if len(c.Features) == 0 {
 		return nil, errors.New(path + ": no features listed")

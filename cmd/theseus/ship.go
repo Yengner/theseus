@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -26,11 +27,11 @@ func shipCommit(ctx context.Context, out io.Writer, client *api.Client, service 
 	if err != nil {
 		return err
 	}
-	root, err := gitrepo.Root(ctx, ".")
+	p, err := openProject(ctx)
 	if err != nil {
 		return err
 	}
-	commit, err := gitrepo.Commit(ctx, root, "HEAD")
+	commit, err := gitrepo.Commit(ctx, p.root, "HEAD")
 	if err != nil {
 		return err
 	}
@@ -39,21 +40,30 @@ func shipCommit(ctx context.Context, out io.Writer, client *api.Client, service 
 	}
 
 	initial := state.Router.Running
-	image, err := buildCommit(ctx, out, commit)
+	saved, err := client.Versions(ctx, service)
+	if err != nil {
+		return err
+	}
+	settings, err := readSettings(filepath.Join(p.root, p.cfg.Run.EnvFile), p.cfg.Run.Args)
 	if err != nil {
 		return err
 	}
 
-	port, err := freePort(initial)
+	image, err := buildImage(ctx, out)
+	if err != nil {
+		return err
+	}
+	c := copyOf{service: service, image: image, health: p.cfg.Health, settings: settings}
+	port, err := freePort(state.Router.Running)
 	if err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "starting it on port %d, no visitors yet\n", port)
-	if err := docker.StartApp(ctx, service, image, port); err != nil {
-		return err
-	}
-	if err := waitHealthy(ctx, port); err != nil {
+	if err := c.start(ctx, port); err != nil {
 		return cleanUp(ctx, service, port, err)
+	}
+	if saved == (api.Versions{}) {
+		return firstShip(ctx, out, client, c, api.Version{Commit: commit, Port: port})
 	}
 
 	// Building takes a while, so look again before deciding.
@@ -135,12 +145,43 @@ func freePort(used api.Versions) (int, error) {
 	return 0, errors.New("ports 3001 to 3020 are all busy")
 }
 
-// waitHealthy checks the candidate directly before the router can send it traffic.
-func waitHealthy(ctx context.Context, port int) error {
+// copyOf is what it takes to start a copy of the app.
+type copyOf struct {
+	service, image, health string
+	settings               map[string]string
+}
+
+// start runs a copy and waits until it answers.
+func (c copyOf) start(ctx context.Context, port int) error {
+	if err := docker.StartApp(ctx, c.service, c.image, port, c.settings); err != nil {
+		return err
+	}
 	hc := health.New(nil)
 	return waitFor(ctx, 60*time.Second, "the new copy never became healthy", func(ctx context.Context) bool {
-		return hc.Up(ctx, fmt.Sprintf("http://127.0.0.1:%d/login", port))
+		return hc.Up(ctx, fmt.Sprintf("http://127.0.0.1:%d%s", port, c.health))
 	})
+}
+
+// firstShip starts a second copy of the same commit, so there's a backup from day one.
+func firstShip(ctx context.Context, out io.Writer, client *api.Client, c copyOf, first api.Version) error {
+	port, err := freePort(api.Versions{New: first})
+	if err != nil {
+		return cleanUp(ctx, c.service, first.Port, err)
+	}
+	fmt.Fprintf(out, "first ship, so starting a backup copy on port %d\n", port)
+	if err := c.start(ctx, port); err != nil {
+		return cleanUp(ctx, c.service, first.Port, cleanUp(ctx, c.service, port, err))
+	}
+
+	both := api.Versions{New: first, Old: api.Version{Commit: first.Commit, Port: port}}
+	if err := client.SetVersions(ctx, c.service, both); err != nil {
+		return fmt.Errorf("not sure the hub saved it. Check: theseus versions %s: %w", c.service, err)
+	}
+	if err := waitForRouter(ctx, client, c.service, both); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "shipped: new and old are both %s\n", first.Commit)
+	return nil
 }
 
 // waitForRouter waits until the router says it uses v.

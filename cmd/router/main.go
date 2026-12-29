@@ -16,6 +16,7 @@ import (
 	"net/http/httputil"
 
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -75,7 +76,9 @@ func loadMap(file string) (routes.Map, error) {
 func main() {
 	service := flag.String("service", "deepvisor", "service whose pins to follow")
 	mapFile := flag.String("map", "theseus.map.json", "feature map written by \"theseus map\"")
+	flag.StringVar(&healthPath, "health", healthPath, "page that answers 200 when the app works")
 	flag.Parse()
+	saved := filepath.Join(".theseus", *service) // each app keeps its own files
 
 	secret, err := key.Load()
 	if err != nil {
@@ -105,7 +108,7 @@ func main() {
 		newApp: newApp,
 		oldApp: oldApp,
 		hc:     hc,
-		file:   ".theseus/versions.json",
+		file:   filepath.Join(saved, "versions.json"),
 		moved:  resetVisits,
 	}
 	copies.start(ctx, hub, *service)
@@ -113,7 +116,7 @@ func main() {
 	go newApp.watch(ctx, hc)
 	go oldApp.watch(ctx, hc)
 
-	pins := &pinList{file: ".theseus/pins.json"}
+	pins := &pinList{file: filepath.Join(saved, "pins.json")}
 
 	if err := pins.refresh(ctx, hub, *service); err != nil {
 		log.Println("hub:", err)
@@ -129,7 +132,7 @@ func main() {
 	rescues := newRescuer(func(feature, reason string) error {
 		return pins.pin(ctx, hub, *service, feature, reason)
 	})
-	rescues.file = ".theseus/holds.json"
+	rescues.file = filepath.Join(saved, "holds.json")
 	if err := rescues.load(); err != nil {
 		log.Fatal("can't read the saved switches: ", err)
 	}

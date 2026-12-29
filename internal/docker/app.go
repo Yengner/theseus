@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -14,14 +15,24 @@ const (
 )
 
 // StartApp runs one copy of an app on a port that only this machine can reach.
-func StartApp(ctx context.Context, service, image string, port int) error {
+func StartApp(ctx context.Context, service, image string, port int, settings map[string]string) error {
 	p := strconv.Itoa(port)
-	name := strings.ReplaceAll(image, ":", "-") + "-" + p
-	_, err := run(ctx, "run", "-d", "--name", name,
+	args := []string{"run", "-d", "--name", strings.ReplaceAll(image, ":", "-") + "-" + p,
 		"--restart", "unless-stopped", // come back after a crash or a reboot
-		"--label", serviceLabel+"="+service, "--label", portLabel+"="+p,
-		"-p", "127.0.0.1:"+p+":"+insidePort, image)
-	return err
+		"--label", serviceLabel + "=" + service, "--label", portLabel + "=" + p,
+		"-p", "127.0.0.1:" + p + ":" + insidePort}
+	env := os.Environ()
+	for name, value := range settings {
+		args = append(args, "-e", name) // only the name, Docker finds the value in env
+		env = append(env, name+"="+value)
+	}
+
+	cmd := exec.CommandContext(ctx, "docker", append(args, image)...)
+	cmd.Env = env
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("docker run: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 // StopApp removes the copy on port. It returns false if Theseus didn't start it.
