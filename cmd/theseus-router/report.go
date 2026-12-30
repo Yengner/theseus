@@ -17,7 +17,7 @@ func newReport(features routes.Map, visits, oldVisits *tracker, pins *pinList, r
 	for _, name := range slices.Sorted(maps.Keys(features)) {
 		own, others := visits.totals(name)
 		trouble := ""
-		if pins.has(name) {
+		if pins.has(name) || (!r.NewUp && r.OldUp) {
 			// Compare with nobody: even if everything on old fails, a person has to know.
 			own, _ = oldVisits.totals(name)
 			if bad, why := judge(own, counts{}, normal); bad {

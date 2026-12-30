@@ -42,3 +42,20 @@ func TestReportShowsASwitchInProgress(t *testing.T) {
 		t.Error("ship can't tell that reports is being switched")
 	}
 }
+
+func TestReportFollowsPeopleToOldWhenNewIsDown(t *testing.T) {
+	pins := &pinList{}
+	pins.features.Store(&[]string{}) // nothing is pinned, new just isn't answering
+	oldVisits := newTracker()
+	for range minVisits {
+		oldVisits.add("scoring", 500)
+	}
+	newApp, oldApp := &version{}, &version{}
+	oldApp.up.Store(true)
+
+	r := newReport(routes.Map{"scoring": {}}, newTracker(), oldVisits, pins, newRescuer(nil), newApp, oldApp)
+	f := r.Features[0]
+	if f.Visits != minVisits || !strings.Contains(f.Trouble, "on old") {
+		t.Errorf("got %d visits and trouble %q, want %d and a warning about old", f.Visits, f.Trouble, minVisits)
+	}
+}
