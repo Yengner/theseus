@@ -20,3 +20,14 @@ export function clock(at: Date, now = new Date()): string {
     ? at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
     : at.toLocaleDateString([], { month: "short", day: "numeric" });
 }
+
+/** stamp is like clock, but keeps the time on older days. */
+export function stamp(at: Date, now = new Date()): string {
+  const time = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  return at.toDateString() === now.toDateString() ? time : `${at.toLocaleDateString([], { month: "short", day: "numeric" })} ${time}`;
+}
+
+/** duration is how long something took, like 12s or 2m 5s. */
+export function duration(seconds: number): string {
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+}

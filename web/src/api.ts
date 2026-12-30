@@ -85,3 +85,9 @@ export async function getRuns(app: string, signal: AbortSignal): Promise<Run[]> 
   const runs = ((await get(`${service(app)}/runs`, signal)) as Run[] | null) ?? [];
   return runs.map((r) => ({ ...r, steps: r.steps ?? [], switched: r.switched ?? [] }));
 }
+
+/** getRun returns one run with all its output. It never says what was switched later; only the list does. */
+export async function getRun(app: string, id: string, signal: AbortSignal): Promise<Run> {
+  const run = (await get(`${service(app)}/runs/${encodeURIComponent(id)}`, signal)) as Run;
+  return { ...run, steps: run.steps ?? [], switched: run.switched ?? [] };
+}

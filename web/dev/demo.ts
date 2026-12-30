@@ -73,6 +73,7 @@ const apps: Record<string, () => Overview | null> = {
     return o;
   },
   "demo-no-router": () => null,
+  "demo-runs": calm,
   "demo-run-running": calm,
   "demo-run-blocked": calm,
   "demo-run-failed": calm,
@@ -98,13 +99,71 @@ function run(commit: string, title: string, status: string, ago: number, steps: 
     t += seconds;
     return step;
   });
-  return { id: `${ago}-${commit}`, commit, title, status, started: at(0), finished: going ? "0001-01-01T00:00:00Z" : at(t), steps: list, switched: [] };
+  return { id: `${status}-${commit}`, commit, title, status, started: at(0), finished: going ? "0001-01-01T00:00:00Z" : at(t), steps: list, switched: [] };
 }
 
 const allSteps: [string, number][] = [["Ask GitHub", 2], ["Build", 13], ["Start the new copy", 1], ["Switch visitors", 2], ["Stop the spare copy", 5]];
-const loopRunStart = Date.now() - 9000;
+
+// Docker's progress, about like the real thing.
+const buildLines = Array.from({ length: 3200 }, (_, i) =>
+  i % 40 === 0 ? `#${6 + i / 40} [build ${1 + i / 40}/80] RUN npm run part-${i / 40}` : `#${6 + Math.floor(i / 40)} ${(i / 10).toFixed(1)} compiled src/pages/page-${i}.tsx`,
+);
+const outputs: Record<string, string> = {
+  "Ask GitHub": 'c91d07ae52b4 is on main, waiting for "check" to pass\n"check" passed\n',
+  Build: `(the start was cut)\n${buildLines.join("\n")}\n#90 naming to docker.io/library/demo done\n`,
+  "Start the new copy": "starting it on port 3003, no visitors yet\n/ answers, so it's healthy\n",
+  "Check each feature": "games: 200\nhome: 200\nscoring: 200\n",
+  "Switch visitors": "new is healthy, so it becomes old\nshipped: new is c91d07ae52b4\n",
+  "Stop the spare copy": "stopped 93b1c2baf12e\n",
+};
+const failures: Record<string, string> = {
+  "Ask GitHub": "GitHub doesn't have commit c91d07ae52b4 or branch main. Push and merge it first\n",
+  "Start the new copy":
+    "starting it on port 3003, no visitors yet\n\x1b[31mError: Cannot find module './scores'\x1b[0m\n    at Module._resolveFilename (node:internal/modules/cjs/loader:1212:15)\n<img src=x onerror=alert(1)> is only text here\nit didn't answer on / within 60s\n",
+};
+const withOutput = (r: Run): Run => ({
+  ...r,
+  steps: r.steps.map((s) => ({ ...s, output: s.output ?? (s.status === "failed" ? failures[s.name] : outputs[s.name]) })),
+});
+
+/** liveRun ships for 60 seconds, again and again, with a step the page has never heard of. */
+function liveRun(back = 0): Run {
+  const length = 75;
+  const seconds = (Date.now() - loopStart) / 1000;
+  const cycle = Math.floor(seconds / length) - back;
+  const t = back ? length : seconds % length;
+  const steps: [string, number][] = [["Ask GitHub", 2], ["Build", 35], ["Start the new copy", 4], ["Check each feature", 9], ["Switch visitors", 5], ["Stop the spare copy", 5]];
+  const begin = loopStart + cycle * length * 1000;
+  const at = (s: number) => new Date(begin + s * 1000).toISOString();
+  let from = 0;
+  const list: Run["steps"] = [];
+  for (const [name, takes] of steps) {
+    if (t < from) break;
+    const done = t >= from + takes;
+    const lines = name === "Build" ? buildLines : outputs[name]!.trimEnd().split("\n");
+    const shown = done ? lines : lines.slice(0, Math.ceil(((t - from) / takes) * lines.length));
+    list.push({ name, status: done ? "passed" : "running", started: at(from), finished: done ? at(from + takes) : "0001-01-01T00:00:00Z", output: shown.join("\n") + "\n" });
+    from += takes;
+  }
+  const over = t >= 60;
+  return { id: `live-${cycle}`, commit: "c91d07ae52b4", title: "Show team colors on the scoring page (#6)", status: over ? "shipped" : "running", started: at(0), finished: over ? at(60) : "0001-01-01T00:00:00Z", steps: list, switched: [] };
+}
+
+/** manyRuns has every status, long titles and features that went back. */
+function manyRuns(): Run[] {
+  const kinds: [string, number, string][] = [["shipped", 5, "passed"], ["failed", 3, "failed"], ["shipped", 5, "passed"], ["blocked", 1, "failed"], ["stopped", 2, "running"]];
+  return Array.from({ length: 49 }, (_, i) => {
+    const [status, steps, last] = kinds[i % kinds.length]!;
+    const commit = (0xa458f5000157 + i * 0x1234567891).toString(16).slice(0, 12);
+    const r = run(commit, i % 6 === 1 ? longTitle : `Change number ${49 - i} (#${149 - i})`, status, 3000 + i * 9000, allSteps.slice(0, steps), last);
+    if (i === 0) r.switched = [pin("scoring", undefined, 2000)];
+    if (i === 2) r.switched = [pin("scoring", "auto: 5 of 26 visits failed", 20000), pin("reports", "waiting for the new export format", 19000)];
+    return r;
+  });
+}
 
 function runs(app: string): Run[] {
+  if (app === "demo-runs") return manyRuns();
   if (app === "demo-quiet" || app === "demo-empty") return [];
   const shipped = [
     run("3282b41ef367", app === "demo-many" ? longTitle : "Remove the map that theseus start makes by itself (#5)", "shipped", 3900, allSteps),
@@ -114,7 +173,7 @@ function runs(app: string): Run[] {
     run("c91d07ae52b4", "Show team colors on the scoring page (#6)", status, 40, allSteps.slice(0, steps), last);
   switch (app) {
     case "demo-run-running":
-      return [run("c91d07ae52b4", "Show team colors on the scoring page (#6)", "running", (Date.now() - loopRunStart) / 1000, allSteps.slice(0, 2), "running"), ...shipped];
+      return [liveRun(), liveRun(1), ...shipped];
     case "demo-run-blocked":
       return [next("blocked", 1, "failed"), ...shipped];
     case "demo-run-failed":
@@ -141,7 +200,7 @@ export function demoApps(): Plugin {
           res.end(`<h1>Test data</h1><ul>${names.map((n) => `<li><a href="/apps/${n}">${n}</a></li>`).join("")}</ul>`);
           return;
         }
-        const [, app, what] = /^\/v1\/services\/(demo-[a-z-]+)\/(overview|runs)$/.exec(url) ?? [];
+        const [, app, what, id] = /^\/v1\/services\/(demo-[a-z-]+)\/(overview|runs)(?:\/([^/]+))?$/.exec(url) ?? [];
         if (!app) return next();
 
         const reply = (status: number, body: string) => {
@@ -157,7 +216,12 @@ export function demoApps(): Plugin {
           lastAsk = now;
           return now - firstAsk < 5000 ? reply(200, JSON.stringify(what === "runs" ? [] : calm())) : reply(500, "");
         }
-        if (what === "runs") return reply(200, JSON.stringify(runs(app)));
+        if (id) {
+          const one = runs(app).find((r) => r.id === decodeURIComponent(id));
+          // Like the hub: one run has output but not what was switched, and the list is the other way round.
+          return one ? reply(200, JSON.stringify({ ...withOutput(one), switched: undefined })) : reply(404, "no such run");
+        }
+        if (what === "runs") return reply(200, JSON.stringify(runs(app).map((r) => ({ ...r, steps: r.steps.map((s) => ({ ...s, output: undefined })) }))));
         const o = apps[app]?.();
         return o ? reply(200, JSON.stringify(o)) : reply(404, "no router has connected for this service yet");
       });

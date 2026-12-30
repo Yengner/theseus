@@ -38,6 +38,8 @@ type Feature struct {
 	Entry []string `yaml:"entry"`
 	// Shared means other features depend on it, so only a person may switch it.
 	Shared bool `yaml:"shared"`
+	// Try lists real addresses to visit before a release, for pages like /games/[id].
+	Try []string `yaml:"try"`
 }
 
 // LoadConfig reads theseus.yaml.

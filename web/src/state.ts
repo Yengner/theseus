@@ -92,7 +92,7 @@ function pinReason(reason: string): { auto: boolean; text: string } {
     : { auto: false, text: `Pinned: ${reason}` };
 }
 
-const pinnedBecause = (pin: SwitchEvent) => {
+export const pinnedBecause = (pin: SwitchEvent) => {
   const { auto, text } = pinReason(pin.reason);
   return auto ? `${text} on new` : text;
 };
@@ -164,13 +164,16 @@ export function inOrder(features: FeatureView[]): FeatureView[] {
 
 const runWords: Record<string, string> = { running: "Running", shipped: "Shipped", blocked: "Blocked", failed: "Failed", stopped: "Stopped" };
 
-export const runWord = (run: Run) => runWords[run.status] ?? run.status;
+export const runWord = (run: Pick<Run, "status">) => runWords[run.status] ?? run.status;
 
 /** stepStatus: a step can't still be running once its run is over. */
 export const stepStatus = (s: Step, run: Run) => (s.status === "running" && run.status !== "running" ? "stopped" : s.status);
 
-/** took is a step's length in seconds, or undefined when nobody wrote down its end. */
-export function took(s: Step, run: Run, now = Date.now()): number | undefined {
+/** marks go with a word, never alone. */
+export const marks: Record<string, string> = { passed: "✓", shipped: "✓", failed: "✕", blocked: "✕", stopped: "–", running: "●" };
+
+/** took is the length of a run or a step in seconds, or undefined when nobody wrote down its end. */
+export function took(s: Pick<Step, "started" | "finished">, run: Pick<Run, "status">, now = Date.now()): number | undefined {
   if (isUnset(s.finished) && run.status !== "running") return undefined;
   const end = isUnset(s.finished) ? now : hubTime(s.finished).getTime();
   return Math.max(0, Math.round((end - hubTime(s.started).getTime()) / 1000));

@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from "react";
 import { Alerts, Overview } from "./Overview.tsx";
+import { Runs } from "./Runs.tsx";
 
 /** App picks the page from the address: /apps/:app or /apps/:app/runs. */
 export function App() {
@@ -14,9 +15,7 @@ export function App() {
   }
   const app = safeDecode(name);
   return page === "runs" ? (
-    <Shell app={app} page="runs">
-      <Alerts list={[{ bad: false, title: "Runs isn't built yet.", text: "" }]} />
-    </Shell>
+    <Runs app={app} />
   ) : (
     <Overview app={app} />
   );

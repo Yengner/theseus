@@ -11,12 +11,21 @@ import (
 
 func TestWritePreservesAppSettings(t *testing.T) {
 	cfg := &fingerprint.Config{
-		App:      "gametime",
-		Ship:     fingerprint.ShipRules{Branch: "main", Check: "check"},
-		Health:   "/",
-		Build:    fingerprint.Settings{EnvFile: ".env.build", Args: []string{"NEXT_PUBLIC_API_URL"}},
-		Run:      fingerprint.Settings{EnvFile: ".env.run", Args: []string{"DATABASE_URL"}},
-		Features: map[string]fingerprint.Feature{"home": {Entry: []string{"app/page.tsx"}}},
+		App:    "gametime",
+		Ship:   fingerprint.ShipRules{Branch: "main", Check: "check"},
+		Health: "/",
+		Build:  fingerprint.Settings{EnvFile: ".env.build", Args: []string{"NEXT_PUBLIC_API_URL"}},
+		Run:    fingerprint.Settings{EnvFile: ".env.run", Args: []string{"DATABASE_URL"}},
+		Features: map[string]fingerprint.Feature{
+			"home": {
+				Entry: []string{"app/page.tsx"},
+			},
+			"auth": {
+				Shared: true,
+				Entry:  []string{"src/app/login/"},
+				Try:    []string{"/login"},
+			},
+		},
 	}
 
 	path := filepath.Join(t.TempDir(), "theseus.yaml")
@@ -39,6 +48,9 @@ func TestWritePreservesAppSettings(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got.Run, cfg.Run) {
 		t.Errorf("run = %v, want %v", got.Run, cfg.Run)
+	}
+	if !reflect.DeepEqual(got.Features, cfg.Features) {
+		t.Errorf("features = %v, want %v", got.Features, cfg.Features)
 	}
 }
 

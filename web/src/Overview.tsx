@@ -2,14 +2,14 @@ import { getOverview, getRuns, NotFound, type Overview as OverviewData, type Run
 import { Shell } from "./App.tsx";
 import { Copies } from "./Copies.tsx";
 import { Features } from "./Features.tsx";
-import { activity, alerts, runWord, shortCommit, stepStatus, took, view, type Alert, type Happening } from "./state.ts";
-import { clock, short } from "./time.ts";
+import { activity, alerts, marks, runWord, shortCommit, stepStatus, took, view, type Alert, type Happening } from "./state.ts";
+import { clock, duration, short } from "./time.ts";
 import { usePoll } from "./usePoll.ts";
 
-const lostAfter = 5; // seconds without an answer, so one slow reply doesn't raise an alarm
+export const lostAfter = 5; // seconds without an answer, so one slow reply doesn't raise an alarm
 
 const overviewWait = (_last?: OverviewData) => 2000;
-const runsWait = (last?: Run[]) => (last?.[0]?.status === "running" ? 2000 : 5000);
+export const runsWait = (last?: Run[]) => (last?.[0]?.status === "running" ? 2000 : 5000);
 
 export function Overview({ app }: { app: string }) {
   const hub = usePoll(getOverview, app, overviewWait);
@@ -70,8 +70,6 @@ export function Alerts({ list }: { list: Alert[] }) {
   );
 }
 
-const marks: Record<string, string> = { passed: "✓", failed: "✕", stopped: "–", running: "●" };
-
 function Release({ run, loading, failed }: { run?: Run; loading: boolean; failed: boolean }) {
   return (
     <section className="panel" aria-labelledby="release">
@@ -103,7 +101,7 @@ function Release({ run, loading, failed }: { run?: Run; loading: boolean; failed
                     {s.name}
                     <span className="unseen">, {status}</span>
                   </span>
-                  <span className="soft num">{seconds === undefined ? "" : seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`}</span>
+                  <span className="soft num">{seconds === undefined ? "" : duration(seconds)}</span>
                 </li>
               );
             })}

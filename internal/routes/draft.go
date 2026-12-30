@@ -147,6 +147,7 @@ func Merge(cfg *fingerprint.Config, into string, from ...string) error {
 			f.Shared = cfg.Features[name].Shared // a rename keeps it
 		}
 		f.Entry = append(slices.Clone(f.Entry), cfg.Features[name].Entry...)
+		f.Try = append(slices.Clone(f.Try), cfg.Features[name].Try...)
 		cfg.Features[into] = f
 		delete(cfg.Features, name)
 	}
@@ -193,6 +194,13 @@ func Write(cfg *fingerprint.Config) string {
 		for _, entry := range slices.Sorted(slices.Values(cfg.Features[name].Entry)) {
 			fmt.Fprintf(&b, "      - %q\n", entry)
 		}
+		if len(cfg.Features[name].Try) > 0 {
+			b.WriteString("    try: # visited before each release\n")
+			for _, address := range cfg.Features[name].Try {
+				fmt.Fprintf(&b, "      - %q\n", address)
+			}
+		}
+
 	}
 	return b.String()
 }

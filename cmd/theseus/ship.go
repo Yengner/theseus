@@ -5,12 +5,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
+
+	"github.com/Yengner/theseus/internal/precheck"
+	"github.com/Yengner/theseus/internal/routes"
 
 	"github.com/Yengner/theseus/internal/api"
 	"github.com/Yengner/theseus/internal/docker"
@@ -182,7 +187,17 @@ func (s *shipping) stations(ctx context.Context) error {
 	if err != nil {
 		return cleanUp(ctx, s.app.service, next.Port, err)
 	}
-	if saved == (api.Versions{}) {
+	first := saved == (api.Versions{})
+	err = s.step("Check each feature", func(out io.Writer) error {
+		if err := s.checkFeatures(ctx, out, next.Port, first); err != nil {
+			return cleanUp(ctx, s.app.service, next.Port, err)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if first {
 		return s.firstShip(ctx, next)
 	}
 
@@ -229,6 +244,72 @@ func (s *shipping) stations(ctx context.Context) error {
 		}
 		return nil
 	})
+}
+
+// checkFeatures visits every page on the new copy, before any visitor can.
+func (s *shipping) checkFeatures(ctx context.Context, out io.Writer, port int, first bool) error {
+	snap, err := gitrepo.Open(ctx, s.root, s.commit)
+	if err != nil {
+		return err
+	}
+	today := map[string]int{} // feature -> the port people use for it now
+	if !first {
+		state, err := freshState(ctx, s.client, s.app.service)
+		if err != nil {
+			return err
+		}
+		today = portsToday(state)
+	}
+
+	visit, missing := routes.Examples(s.cfg, snap.Blobs())
+	var broken, unsure []string
+	for _, name := range slices.Sorted(maps.Keys(visit)) {
+		for _, address := range visit[name] {
+			next, note := precheck.Visit(ctx, port, address), ""
+			switch {
+			case next.OK() && next.NeedsLogin():
+				note = ", only saw the login check"
+			case next.OK():
+			case today[name] != 0 && !precheck.Broke(next, precheck.Visit(ctx, today[name], address)):
+				note = ", but people get that today too, so this proves nothing"
+				unsure = append(unsure, name+" "+address)
+			default:
+				note = ", BROKEN"
+				broken = append(broken, name+" "+address)
+			}
+			fmt.Fprintf(out, "%-14s %s  %s%s\n", name, address, next, note)
+		}
+	}
+	for _, page := range missing {
+		fmt.Fprintf(out, "NOT CHECKED: %s needs an example under \"try\" in theseus.yaml\n", page)
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if len(broken) > 0 {
+		return fmt.Errorf("broken on the new copy: %s", strings.Join(broken, ", "))
+	}
+	if len(unsure) > 0 {
+		return fmt.Errorf("can't tell if this release works, because it's failing for people today too: %s. "+
+			"Something outside may be down. Try again when it's back", strings.Join(unsure, ", "))
+	}
+	return nil
+}
+
+// portsToday says which copy answers each feature. It leaves out a feature if that copy is down.
+func portsToday(state api.AppState) map[string]int {
+	r := state.Router
+	ports := map[string]int{}
+	for _, f := range r.Features {
+		onOld := slices.ContainsFunc(state.Pins, func(p api.OnOld) bool { return p.Feature == f.Name })
+		switch {
+		case !onOld && r.NewUp:
+			ports[f.Name] = r.Running.New.Port
+		case r.OldUp:
+			ports[f.Name] = r.Running.Old.Port
+		}
+	}
+	return ports
 }
 
 // firstShip starts a second copy of the same commit, so there's a backup from day one.

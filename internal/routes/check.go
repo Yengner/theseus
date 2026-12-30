@@ -21,11 +21,17 @@ func Check(cfg *fingerprint.Config, files map[string]string) []string {
 		}
 	}
 
+	table := NewTable(NewMap(cfg, files))
 	var dead []string
 	for name, f := range cfg.Features {
 		for _, entry := range f.Entry {
 			if !matchesAny(entry, files) {
 				dead = append(dead, fmt.Sprintf("%s lists %s, which doesn't exist", name, entry))
+			}
+		}
+		for _, address := range f.Try {
+			if owner := table.Feature(address); owner != name {
+				dead = append(dead, fmt.Sprintf("%s tries %s, which belongs to %s", name, address, owner))
 			}
 		}
 	}
