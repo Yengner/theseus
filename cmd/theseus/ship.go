@@ -14,14 +14,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Yengner/theseus/internal/precheck"
-	"github.com/Yengner/theseus/internal/routes"
-
 	"github.com/Yengner/theseus/internal/api"
 	"github.com/Yengner/theseus/internal/docker"
 	"github.com/Yengner/theseus/internal/github"
 	"github.com/Yengner/theseus/internal/gitrepo"
 	"github.com/Yengner/theseus/internal/health"
+	"github.com/Yengner/theseus/internal/precheck"
+	"github.com/Yengner/theseus/internal/routes"
 	"github.com/Yengner/theseus/internal/ship"
 )
 
