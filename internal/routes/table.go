@@ -20,7 +20,7 @@ type Group struct {
 func NewMap(cfg *fingerprint.Config, files map[string]string) Map {
 	m := Map{}
 	for _, r := range Find(files) {
-		for _, name := range Owners(cfg, r.File) {
+		for _, name := range cfg.Owners(r.File) {
 			g := m[name]
 			g.Shared = cfg.Features[name].Shared
 			g.Paths = append(g.Paths, r.Address)

@@ -41,7 +41,7 @@ func (s *Scanner) Feature(name string) (Print, error) {
 	p := Print{Files: make(map[string]string)}
 
 	// Start at the entry files and follow imports until nothing new turns up.
-	queue := s.entryFiles(s.cfg.Features[name])
+	queue := s.entryFiles(name)
 	for len(queue) > 0 {
 		file := queue[0]
 		queue = queue[1:]
@@ -75,9 +75,9 @@ func (s *Scanner) Feature(name string) (Print, error) {
 	return p, nil
 }
 
-func (s *Scanner) entryFiles(f Feature) []string {
+func (s *Scanner) entryFiles(name string) []string {
 	var files []string
-	for _, entry := range f.Entry {
+	for _, entry := range s.cfg.Features[name].Entry {
 		if !strings.HasSuffix(entry, "/") {
 			if _, ok := s.src.Blobs()[entry]; ok {
 				files = append(files, entry)
@@ -85,7 +85,8 @@ func (s *Scanner) entryFiles(f Feature) []string {
 			continue
 		}
 		for file := range s.src.Blobs() {
-			if strings.HasPrefix(file, entry) && isCode(file) && !strings.Contains(file, ".test.") {
+			if strings.HasPrefix(file, entry) && isCode(file) && !strings.Contains(file, ".test.") &&
+				slices.Contains(s.cfg.Owners(file), name) { // not a smaller feature inside this one
 				files = append(files, file)
 			}
 		}

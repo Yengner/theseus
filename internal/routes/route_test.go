@@ -37,11 +37,12 @@ func TestCheck(t *testing.T) {
 	cfg := &fingerprint.Config{Features: map[string]fingerprint.Feature{
 		"reports": {Entry: []string{"src/app/reports/"}},
 		"details": {Entry: []string{"src/app/reports/details/"}},
+		"copy":    {Entry: []string{"src/app/reports/details/"}}, // the same folder twice isn't fine
 		"ghost":   {Entry: []string{"src/app/ghost/"}},
 	}}
 	want := []string{
 		"/leads is in no feature (src/app/leads/page.tsx)",
-		"/reports/details is in details and reports",
+		"/reports/details is in copy and details",
 		"ghost lists src/app/ghost/, which doesn't exist",
 	}
 	if got := Check(cfg, files); !slices.Equal(got, want) {

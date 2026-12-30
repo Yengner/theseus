@@ -60,7 +60,7 @@ func printRoutes(ctx context.Context, out io.Writer) error {
 	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "ADDRESS\tFEATURE")
 	for _, r := range routes.Find(snap.Blobs()) {
-		fmt.Fprintf(tw, "%s\t%v\n", r.Address, routes.Owners(p.cfg, r.File))
+		fmt.Fprintf(tw, "%s\t%v\n", r.Address, p.cfg.Owners(r.File))
 	}
 	return tw.Flush()
 }
@@ -145,4 +145,54 @@ func setShared(ctx context.Context, out io.Writer, name string, shared bool) err
 	}
 	fmt.Fprintf(out, "%s shared: %v\n", name, shared)
 	return nil
+}
+
+func saveConfig(p *project) error {
+	file := filepath.Join(p.root, "theseus.yaml")
+	return os.WriteFile(file, []byte(routes.Write(p.cfg)), 0o644)
+}
+
+// splitFeature gives one address its own feature.
+func splitFeature(ctx context.Context, out io.Writer, name, address string) error {
+	p, err := openProject(ctx)
+	if err != nil {
+		return err
+	}
+	snap, err := gitrepo.Open(ctx, p.root, "HEAD")
+	if err != nil {
+		return err
+	}
+	if err := routes.Split(p.cfg, snap.Blobs(), name, address); err != nil {
+		return err
+	}
+	if err := saveConfig(p); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "%s is now its own feature\n", name)
+	return nil
+}
+
+// updateConfig brings theseus.yaml up to date with the last commit.
+func updateConfig(ctx context.Context, out io.Writer) error {
+	p, err := openProject(ctx)
+	if err != nil {
+		return err
+	}
+	snap, err := gitrepo.Open(ctx, p.root, "HEAD")
+	if err != nil {
+		return err
+	}
+	tsconfig, _ := os.ReadFile(filepath.Join(p.root, "tsconfig.json")) // fine if it's missing
+	changes, err := routes.Update(p.cfg, snap, string(tsconfig))
+	if err != nil {
+		return err
+	}
+	for _, change := range changes {
+		fmt.Fprintln(out, change)
+	}
+	if len(changes) == 0 {
+		fmt.Fprintln(out, "theseus.yaml already matches the last commit")
+		return nil
+	}
+	return saveConfig(p)
 }

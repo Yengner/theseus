@@ -22,7 +22,11 @@ func Draft(app string, src fingerprint.Source, tsconfig string) (*fingerprint.Co
 	for _, m := range aliasRE.FindAllStringSubmatch(tsconfig, -1) {
 		cfg.Aliases[m[1]] = m[2]
 	}
-	for _, r := range Find(src.Blobs()) {
+	pages := Find(src.Blobs())
+	if !slices.ContainsFunc(pages, func(r Route) bool { return r.Address == "/login" }) {
+		cfg.Health = "/" // no login page, so check the home page
+	}
+	for _, r := range pages {
 		name, entry := group(r)
 		if known := knownNames[name]; known != "" {
 			name = known

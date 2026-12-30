@@ -25,6 +25,8 @@ const usage = `usage:
 	theseus init                    write a first theseus.yaml for this app
 	theseus routes                  list every address and its feature
 	theseus check                   make sure theseus.yaml matches the app
+	theseus split <name> <address>  give one address its own feature
+	theseus update                  add new pages and drop deleted ones
 	theseus merge <into> <from>...  join features, or rename one
 	theseus map                     write theseus.map.json for the router
 	theseus share <feature>         only a person can switch it
@@ -68,6 +70,10 @@ func run(args []string, out io.Writer) error {
 		return initConfig(ctx, out)
 	case len(args) == 1 && args[0] == "routes":
 		return printRoutes(ctx, out)
+	case len(args) == 3 && args[0] == "split":
+		return splitFeature(ctx, out, args[1], args[2])
+	case len(args) == 1 && args[0] == "update":
+		return updateConfig(ctx, out)
 	case len(args) >= 3 && args[0] == "merge":
 		return mergeFeatures(ctx, out, args[1], args[2:])
 	case len(args) == 1 && args[0] == "check":
