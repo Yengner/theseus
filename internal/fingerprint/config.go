@@ -12,6 +12,7 @@ import (
 // Config is the contents of theseus.yaml.
 type Config struct {
 	App      string             `yaml:"app"`
+	Ship     ShipRules          `yaml:"ship"`    // what GitHub must say before a commit ships
 	Aliases  map[string]string  `yaml:"aliases"` // import prefix -> folder, like "@/" -> "src/"
 	Features map[string]Feature `yaml:"features"`
 	Health   string             `yaml:"health"` // a page that answers 200 when the app works
@@ -23,6 +24,12 @@ type Config struct {
 type Settings struct {
 	EnvFile string   `yaml:"env_file"` // where the values are, like .env.local
 	Args    []string `yaml:"args"`     // the names to use, and nothing else
+}
+
+// ShipRules says which commits may go in front of users.
+type ShipRules struct {
+	Branch string `yaml:"branch"` // the commit must be on this branch on GitHub, like main
+	Check  string `yaml:"check"`  // and this GitHub check must have passed on it
 }
 
 // Feature is one part of the app.
@@ -49,6 +56,9 @@ func LoadConfig(path string) (*Config, error) {
 	}
 	if !strings.HasPrefix(c.Health, "/") {
 		return nil, fmt.Errorf("%s: health must start with /, like /login", path)
+	}
+	if (c.Ship.Branch == "") != (c.Ship.Check == "") {
+		return nil, fmt.Errorf("%s: ship needs both a branch and a check", path)
 	}
 	if len(c.Features) == 0 {
 		return nil, errors.New(path + ": no features listed")

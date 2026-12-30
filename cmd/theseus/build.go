@@ -12,13 +12,8 @@ import (
 	"github.com/Yengner/theseus/internal/gitrepo"
 )
 
-// buildImage builds the last commit and returns the image's name.
-func buildImage(ctx context.Context, out io.Writer) (string, error) {
-	return buildCommit(ctx, out, "HEAD")
-}
-
-// buildCommit archives the exact revision selected before shipping.
-func buildCommit(ctx context.Context, out io.Writer, ref string) (string, error) {
+// buildImage archives the selected revision, even if HEAD moves during checks.
+func buildImage(ctx context.Context, out io.Writer, ref string) (string, error) {
 	p, err := openProject(ctx)
 	if err != nil {
 		return "", err
@@ -27,7 +22,11 @@ func buildCommit(ctx context.Context, out io.Writer, ref string) (string, error)
 	if err != nil {
 		return "", err
 	}
-	commit, err := gitrepo.Commit(ctx, p.root, ref)
+	full, err := gitrepo.FullCommit(ctx, p.root, ref)
+	if err != nil {
+		return "", err
+	}
+	commit, err := gitrepo.Commit(ctx, p.root, full)
 	if err != nil {
 		return "", err
 	}
@@ -43,7 +42,7 @@ func buildCommit(ctx context.Context, out io.Writer, ref string) (string, error)
 		}
 	}
 
-	files, err := gitrepo.Archive(ctx, p.root, commit)
+	files, err := gitrepo.Archive(ctx, p.root, full)
 	if err != nil {
 		return "", err
 	}

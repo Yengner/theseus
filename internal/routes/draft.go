@@ -174,6 +174,10 @@ func Write(cfg *fingerprint.Config) string {
 	writeSettings(&b, "These end up inside the image, so never list a secret.", "build", cfg.Build)
 	writeSettings(&b, "The app gets these when it starts.", "run", cfg.Run)
 
+	if cfg.Ship.Check != "" {
+		fmt.Fprintf(&b, "\n# Only ship commits that are on this branch and passed this check.\nship:\n  branch: %q\n  check: %q\n", cfg.Ship.Branch, cfg.Ship.Check)
+	}
+
 	b.WriteString("\n# How imports map to folders.\naliases:\n")
 	for _, prefix := range slices.Sorted(maps.Keys(cfg.Aliases)) {
 		fmt.Fprintf(&b, "  %q: %q\n", prefix, cfg.Aliases[prefix])

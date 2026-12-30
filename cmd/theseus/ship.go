@@ -14,6 +14,7 @@ import (
 
 	"github.com/Yengner/theseus/internal/api"
 	"github.com/Yengner/theseus/internal/docker"
+	"github.com/Yengner/theseus/internal/github"
 	"github.com/Yengner/theseus/internal/gitrepo"
 	"github.com/Yengner/theseus/internal/health"
 	"github.com/Yengner/theseus/internal/ship"
@@ -32,12 +33,21 @@ func shipCommit(ctx context.Context, out io.Writer, client *api.Client, service 
 	if err != nil {
 		return err
 	}
-	commit, err := gitrepo.Commit(ctx, p.root, "HEAD")
+	// Keep the full SHA for GitHub and the build. The router displays a short ID.
+	full, err := gitrepo.FullCommit(ctx, p.root, "HEAD")
+	if err != nil {
+		return err
+	}
+	commit, err := gitrepo.Commit(ctx, p.root, full)
 	if err != nil {
 		return err
 	}
 	if state.Router.Running.New.Commit == commit {
 		return fmt.Errorf("%s is already new. Commit your changes first", commit)
+	}
+
+	if err := p.askGitHub(ctx, out, full); err != nil {
+		return err
 	}
 
 	initial := state.Router.Running
@@ -50,7 +60,7 @@ func shipCommit(ctx context.Context, out io.Writer, client *api.Client, service 
 		return err
 	}
 
-	image, err := buildImage(ctx, out)
+	image, err := buildImage(ctx, out, full)
 	if err != nil {
 		return err
 	}
@@ -166,6 +176,24 @@ func (c copyOf) start(ctx context.Context, port int) error {
 	return waitFor(ctx, 60*time.Second, "the new copy never became healthy", func(ctx context.Context) bool {
 		return hc.Up(ctx, fmt.Sprintf("http://127.0.0.1:%d%s", port, c.health))
 	})
+}
+
+// askGitHub refuses a commit that isn't merged or didn't pass, if theseus.yaml asks for that.
+func (p *project) askGitHub(ctx context.Context, out io.Writer, full string) error {
+	rules := p.cfg.Ship
+	if rules.Check == "" {
+		fmt.Fprintln(out, "warning: theseus.yaml has no ship rules, so nobody asked GitHub if this passed")
+		return nil
+	}
+	if err := github.OnBranch(ctx, p.root, full, rules.Branch); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "%s is on %s, waiting for %q to pass\n", full, rules.Branch, rules.Check)
+	if err := github.WaitForCheck(ctx, p.root, full, rules.Check); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "%q passed\n", rules.Check)
+	return nil
 }
 
 // firstShip starts a second copy of the same commit, so there's a backup from day one.

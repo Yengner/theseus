@@ -15,6 +15,24 @@ Those checks leave traffic alone. Once I've checked the prerequisites
 below, I run `theseus ship`. It builds the last commit and
 switches traffic. I let one switch finish before starting another.
 
+## Did this commit pass?
+
+`theseus ready` tells me whether I can keep the running version as a
+backup. The [GitHub rule](commands.md#what-i-want-github-to-confirm)
+answers a different question when I run `theseus ship`.
+
+```text
+Select a commit ──► Is it on main? ──► Did check pass? ──► Build that commit
+                         │ no               │ failed
+                         └─────────┬────────┘
+                              Stop here
+```
+
+An older commit on main can qualify. This checks branch membership and
+a check name on the commit. It doesn't prove a PR was reviewed or that
+the check came from a particular workflow event. I still start the release
+myself.
+
 ## Before shipping
 
 - I start Docker and run `theseus start` in another terminal. The CLI needs
@@ -56,7 +74,7 @@ applies on later ships. [Why I made first ship different](../decisions/013-first
 ## How the switch works
 
 ```text
-Read the router's pair ──► Build HEAD ──► Start C on a free port
+Check the selected SHA ──► Build it   ──► Start C on a free port
                                                  │
                                       Check health for up to 60s
                                                  │

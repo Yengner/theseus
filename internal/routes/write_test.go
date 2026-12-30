@@ -12,6 +12,7 @@ import (
 func TestWritePreservesAppSettings(t *testing.T) {
 	cfg := &fingerprint.Config{
 		App:      "gametime",
+		Ship:     fingerprint.ShipRules{Branch: "main", Check: "check"},
 		Health:   "/",
 		Build:    fingerprint.Settings{EnvFile: ".env.build", Args: []string{"NEXT_PUBLIC_API_URL"}},
 		Run:      fingerprint.Settings{EnvFile: ".env.run", Args: []string{"DATABASE_URL"}},
@@ -27,6 +28,9 @@ func TestWritePreservesAppSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if got.Ship != cfg.Ship {
+		t.Errorf("ship = %v, want %v", got.Ship, cfg.Ship)
+	}
 	if got.Health != cfg.Health {
 		t.Errorf("health = %q, want %q", got.Health, cfg.Health)
 	}
@@ -35,5 +39,18 @@ func TestWritePreservesAppSettings(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got.Run, cfg.Run) {
 		t.Errorf("run = %v, want %v", got.Run, cfg.Run)
+	}
+}
+
+func TestShipRulesNeedBothFields(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "theseus.yaml")
+	for _, field := range []string{"branch: main", "check: check"} {
+		yaml := "ship:\n  " + field + "\nfeatures:\n  home:\n    entry: [app/page.tsx]\n"
+		if err := os.WriteFile(path, []byte(yaml), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fingerprint.LoadConfig(path); err == nil {
+			t.Errorf("accepted ship with just %s", field)
+		}
 	}
 }

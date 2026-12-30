@@ -75,6 +75,12 @@ func Commit(ctx context.Context, dir, ref string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
+// FullCommit returns the whole id of ref, which is what GitHub wants.
+func FullCommit(ctx context.Context, dir, ref string) (string, error) {
+	out, err := git(ctx, dir, "rev-parse", "--verify", ref+"^{commit}")
+	return strings.TrimSpace(string(out)), err
+}
+
 // Uncommitted lists files that differ from the last commit.
 func Uncommitted(ctx context.Context, dir string) ([]string, error) {
 	out, err := git(ctx, dir, "status", "--porcelain")

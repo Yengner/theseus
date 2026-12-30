@@ -67,6 +67,27 @@ run:
   args: [DATABASE_URL]
 ```
 
+### What I want GitHub to confirm
+
+In GameTime I added this to `theseus.yaml`. I use the job name I see
+on GitHub and sign in with `gh auth login` on my Mac.
+
+```yaml
+ship:
+  branch: "main"
+  check: "check"
+```
+
+When I run `theseus ship`, Theseus asks whether the commit is on
+GitHub's `main` and whether the named check passed on that commit.
+It gives the check a minute to appear and up to 15 minutes to finish.
+If GitHub can't answer or the check fails, the build doesn't start.
+A commit I make while waiting stays out of this release.
+
+Both settings go together. Leaving out the whole rule keeps the older
+behavior with a warning. I can still use `pin` and `use` during a GitHub
+outage. Switching versions won't undo a database change.
+
 ## Fix
 
 A wrong score with a 200 response looks healthy to the router. That's
