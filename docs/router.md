@@ -1,6 +1,6 @@
 # How the router chooses a version
 
-[Architecture](architecture.md) · [Router entry point](../cmd/router/main.go)
+[Architecture](architecture.md) · [Router entry point](../cmd/theseus-router/main.go)
 
 Suppose reports breaks after a release. Pinning `reports` lets people keep
 using the old reports page while everyone else gets the latest app.
@@ -12,7 +12,9 @@ Browser ──► Router (8090) ──► Look up the path in theseus.map.json
                                     └── /reports ──► old (3002), pinned
 ```
 
-The diagram uses the default ports. The router checks each version's `/login` every two seconds. An app can
+These are the default ports. Every two seconds the router checks the
+path I passed with `-health`. I use `/` for GameTime and the default
+`/login` for Deepvisor. An app can
 pass that check while a single feature fails. That's why the router also
 counts real visits.
 
@@ -21,14 +23,14 @@ counts real visits.
 | Question | Where the answer comes from |
 |---|---|
 | Which feature owns this URL? | The [route table](../internal/routes/table.go) matches the path. |
-| Does it have to use old? | [Pins](../cmd/router/pins.go) and any [rescue in progress](../cmd/router/rescue.go) guide the choice. |
-| Which versions are up? | [choose](../cmd/router/version.go) prefers new for ordinary traffic and falls back to old. A pinned feature gets 503 if old is down. |
-| Did the request fail? | [The recorder](../cmd/router/count.go) captures the response status and skips cancelled visits. |
-| What does the dashboard see? | [Reports](../cmd/router/report.go) send health and feature counts to the hub, waiting two seconds between attempts. |
+| Does it have to use old? | [Pins](../cmd/theseus-router/pins.go) and any [rescue in progress](../cmd/theseus-router/rescue.go) guide the choice. |
+| Which versions are up? | [choose](../cmd/theseus-router/version.go) prefers new for ordinary traffic and falls back to old. A pinned feature gets 503 if old is down. |
+| Did the request fail? | [The recorder](../cmd/theseus-router/count.go) captures the response status and skips cancelled visits. |
+| What does the dashboard see? | [Reports](../cmd/theseus-router/report.go) send health and feature counts to the hub, waiting two seconds between attempts. |
 
 ## When does Theseus step in?
 
-The [judge](../cmd/router/judge.go) looks at roughly the last minute.
+The [judge](../cmd/theseus-router/judge.go) looks at roughly the last minute.
 At least 20 visits must have reached the feature, and at least 11% must
 have returned HTTP 500 or higher. If the other features together also
 meet both thresholds, the problem may be widespread, so it holds off.
@@ -46,9 +48,9 @@ for a chosen path prefix with `-break` while keeping `/login` healthy.
 
 ## What happens when the ports change?
 
-[The router](../cmd/router/running.go) asks the hub for the pair at startup
+[The router](../cmd/theseus-router/running.go) asks the hub for the pair at startup
 and every two seconds. With no pair configured it uses 3001 and 3002.
-If the hub is unreachable at startup, it tries `.theseus/versions.json`
+If the hub is unreachable at startup, it tries `~/.theseus/<service>/versions.json` with the default launcher settings
 before falling back to those defaults. A running router keeps its last
 pair through an outage.
 
@@ -58,9 +60,20 @@ pair in its reports. See [how to switch copies](ship.md).
 
 ## Recovering a switch
 
-The router stores three files under `.theseus/` in its working directory.
-Restart it from that same directory. Give each router its own directory
-because the filenames are shared across service names.
+With `theseus start`, the files live beside my key. A manual router uses
+its `-state` folder, which defaults to `.theseus` in the working directory.
+Each app has its own saved files. That keeps a Deepvisor pin out of GameTime.
+
+```text
+~/.theseus/
+├── hub.db
+├── key
+├── deepvisor/   versions.json   pins.json   holds.json
+└── gametime/    versions.json   pins.json   holds.json
+```
+
+Each app folder also contains `map.json`, rebuilt by `theseus start`.
+State from the older repo-local folders needs a one-time copy.
 
 | File | What it remembers |
 |---|---|

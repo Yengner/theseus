@@ -25,6 +25,7 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("PUT /v1/services/{service}/pins", h.handleChangePin)
 	mux.HandleFunc("GET /v1/services/{service}/router", h.handleRouter)
 	mux.HandleFunc("PUT /v1/services/{service}/router", h.handleSaveRouter)
+	mux.HandleFunc("GET /v1/ports", h.handlePorts)
 	mux.HandleFunc("GET /v1/services/{service}/overview", h.handleOverview)
 	mux.HandleFunc("GET /apps/{service}", handleDashboard)
 	mux.HandleFunc("GET /{$}", h.handleHome)

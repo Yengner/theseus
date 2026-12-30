@@ -23,8 +23,8 @@ before the outage, with reports missing.
 
 So I keep the two lists separate.
 
-- `.theseus/pins.json` is the last list I got from the hub.
-- `.theseus/holds.json` is what the router still needs to tell the hub.
+- `~/.theseus/deepvisor/pins.json` is the last list I got from the hub.
+- `~/.theseus/deepvisor/holds.json` is what the router still needs to tell the hub.
 
 A hold can be as small as `{"reports":"5 of 26 visits failed"}`. I keep
 the reason so it turns up in the dashboard history after the retry.
@@ -54,4 +54,4 @@ work out when the failure started, I need the router logs too.
   Locking it again inside `save` would leave the router waiting on itself.
 - Manual `theseus pin` still needs the hub.
 
-[Recovery tests](../../cmd/router/holds_test.go) · [Decision 012](../012-remember-switches.md)
+[Recovery tests](../../cmd/theseus-router/holds_test.go) · [Decision 012](../012-remember-switches.md)

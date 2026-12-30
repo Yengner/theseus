@@ -7,30 +7,58 @@ which copy I'll have left if reports breaks. From the Deepvisor repo I
 check the current pair and the backup decision first.
 
 ```bash
-theseus versions deepvisor
-theseus ready deepvisor
+theseus versions
+theseus ready
 ```
 
 Those checks leave traffic alone. Once I've checked the prerequisites
-below, I run `theseus ship deepvisor`. It builds the last commit and
+below, I run `theseus ship`. It builds the last commit and
 switches traffic. I let one switch finish before starting another.
 
 ## Before shipping
 
-- Start Docker, the hub and the router on the same machine. The CLI needs
+- I start Docker and run `theseus start` in another terminal. The CLI needs
   the hub key and a router report from the last 10 seconds with both ports.
 - Commit the app and Dockerfile. The [build](../cmd/theseus/build.go)
   uses a Git archive and leaves uncommitted source changes out. It reads
   the build settings named in the local `theseus.yaml`.
-- The app must listen on port 3000 inside its container and serve
-  `/login`. Leave a spare local port in the range 3001–3020.
+- The app listens on 3000 inside the container. I leave two free
+  ports for the first ship and one for later ships in the 3001–3020 range.
+  Ship skips [ports saved for every app](../decisions/015-start.md), even stopped ones.
+- I keep secrets out of `build.args`. Values like `DATABASE_URL` go in the
+  runtime env file. Only the names go in `run.args`.
+
+## First ship
+
+With GameTime I check that both health checks point at the same page.
+A new config picks `/` if there's no login route. An existing config
+without a health field still defaults to `/login`.
+
+| App | In theseus.yaml | When I run the router manually |
+|---|---|---|
+| GameTime | `health: "/"` | `-health /` |
+| Deepvisor | `health: "/login"` | `-health /login` |
+
+`theseus start` passes the configured health path for me.
+I need the router reporting, even before I have a pair. If the hub has
+no saved versions, `theseus ship gametime` starts two copies from the same
+image and checks each one before saving the pair.
+
+```text
+First ship       new A     old A     same code, two processes
+Next ship        new B     old A     now I can go back to A
+```
+
+If either copy fails its check, the CLI tries to clean up before handing
+the pair to the hub. Once the hub has a pair, the [backup decision](../decisions/009-ship.md)
+applies on later ships. [Why I made first ship different](../decisions/013-first-ship.md).
 
 ## How the switch works
 
 ```text
 Read the router's pair ──► Build HEAD ──► Start C on a free port
                                                  │
-                                      Check /login for up to 60s
+                                      Check health for up to 60s
                                                  │
                                       Read the router again
                                                  │

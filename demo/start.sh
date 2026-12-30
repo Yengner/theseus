@@ -10,11 +10,11 @@ for port in 7070 8090 3001 3002; do
 done
 
 rm -rf demo/run && mkdir demo/run
-go build -o demo/run/ ./cmd/hub ./cmd/router ./cmd/fakeapp ./cmd/theseus || exit 1
+go build -o demo/run/ ./cmd/theseus-hub ./cmd/theseus-router ./cmd/fakeapp ./cmd/theseus || exit 1
 cd demo/run || exit 1
 ./theseus key || exit 1
 
-./hub -db demo.db 2>/dev/null &
+./theseus-hub -db demo.db 2>/dev/null &
 echo $! > hub.pid
 ./fakeapp -port 3002 2>/dev/null &
 echo $! > old.pid
@@ -24,4 +24,4 @@ trap 'kill $(cat hub.pid old.pid new.pid) 2>/dev/null' EXIT
 
 sleep 1
 clear
-./router -map ../map.json
+./theseus-router -map ../map.json

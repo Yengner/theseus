@@ -14,31 +14,6 @@ import (
 	"github.com/Yengner/theseus/internal/key"
 )
 
-const usage = `usage:
-	theseus deploy <service> <image>   set the version that should run
-	theseus status <service>           show what's wanted, what's running, and recent plans
-	theseus fingerprint [commit]       show a code for each feature in theseus.yaml
-	theseus changed <old> [new]        show which features changed between two commits
-	theseus pin <service> <feature> <reason>    send a feature to the old version
-	theseus unpin <service> <feature> <reason>  send it back to the new version
-	theseus pins <service>             list what is on the old version
-	theseus init                    write a first theseus.yaml for this app
-	theseus routes                  list every address and its feature
-	theseus check                   make sure theseus.yaml matches the app
-	theseus split <name> <address>  give one address its own feature
-	theseus update                  add new pages and drop deleted ones
-	theseus merge <into> <from>...  join features, or rename one
-	theseus map                     write theseus.map.json for the router
-	theseus share <feature>         only a person can switch it
-	theseus unshare <feature>       let the router switch it
-	theseus key                     make the secret key that changes need
-	theseus versions <service>         show which copy is new and which is old
-	theseus use <service> <new> <old>  switch copies by hand, each like 8a1baf1d02c3@3003
-	theseus ship <service>             build and switch to the last commit
-	theseus ready <service>            show whether new is healthy enough to become old
-	theseus build                   build an image of the last commit
-Set THESEUS_HUB to use a hub other than http://127.0.0.1:7070.`
-
 func main() {
 	if err := run(os.Args[1:], os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "theseus:", err)
@@ -54,8 +29,15 @@ func run(args []string, out io.Writer) error {
 	secret, keyErr := key.Load()
 	client := api.NewClient(hubURL, secret)
 	ctx := context.Background()
+	args = addService(ctx, args)
 
 	switch {
+	case len(args) == 0, len(args) == 1 && args[0] == "help":
+		fmt.Fprintln(out, help)
+		return nil
+	case len(args) == 1 && args[0] == "start":
+		return start(ctx, out, client)
+
 	case len(args) == 2 && args[0] == "ship":
 		if keyErr != nil {
 			return keyErr
@@ -133,7 +115,7 @@ func run(args []string, out io.Writer) error {
 	case len(args) == 3 && args[0] == "changed":
 		return printChanged(ctx, out, args[1], args[2])
 	default:
-		return errors.New(usage)
+		return fmt.Errorf("don't understand %q. Try: theseus help", strings.Join(args, " "))
 	}
 }
 

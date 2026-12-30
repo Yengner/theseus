@@ -74,11 +74,13 @@ func loadMap(file string) (routes.Map, error) {
 }
 
 func main() {
+	addr := flag.String("addr", "127.0.0.1:8090", "address to listen on")
+	state := flag.String("state", ".theseus", "folder for files that survive a restart")
 	service := flag.String("service", "deepvisor", "service whose pins to follow")
 	mapFile := flag.String("map", "theseus.map.json", "feature map written by \"theseus map\"")
 	flag.StringVar(&healthPath, "health", healthPath, "page that answers 200 when the app works")
 	flag.Parse()
-	saved := filepath.Join(".theseus", *service) // each app keeps its own files
+	saved := filepath.Join(*state, *service) // each app keeps its own files
 
 	secret, err := key.Load()
 	if err != nil {
@@ -96,7 +98,11 @@ func main() {
 	visits, oldVisits := newTracker(), newTracker()
 
 	ctx := context.Background()
-	hub := api.NewClient("http://127.0.0.1:7070", secret)
+	hubURL := os.Getenv("THESEUS_HUB")
+	if hubURL == "" {
+		hubURL = "http://127.0.0.1:7070"
+	}
+	hub := api.NewClient(hubURL, secret)
 	hc := health.New(nil)
 	// Start fresh so the last pair's errors don't count against this pair.
 	resetVisits := func() {
@@ -174,6 +180,6 @@ func main() {
 		}
 	})
 
-	log.Println("router on http://localhost:8090")
-	log.Fatal(http.ListenAndServe("127.0.0.1:8090", router))
+	log.Printf("%s is on http://%s", *service, *addr)
+	log.Fatal(http.ListenAndServe(*addr, router))
 }

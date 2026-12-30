@@ -22,7 +22,7 @@ CLI or automatic rescue ──► Hub ──► SQLite
                              │
                        current pin list
                              ▼
-                           Router ──► .theseus/pins.json
+                           Router ──► ~/.theseus/deepvisor/pins.json
 ```
 
 The router refreshes its list from the hub. If the hub is unavailable

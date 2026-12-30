@@ -66,3 +66,37 @@ func (h *Hub) handleSetVersions(w http.ResponseWriter, r *http.Request) {
 	log.Printf("%s: new is %s on %d, old is %s on %d", service, v.New.Commit, v.New.Port, v.Old.Commit, v.Old.Port)
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// Ports returns every port that some app's copies use, even if they're stopped.
+func (h *Hub) Ports() ([]int, error) {
+	rows, err := h.db.Query(`SELECT body FROM versions`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ports := []int{}
+	for rows.Next() {
+		var body string
+		var v api.Versions
+		if err := rows.Scan(&body); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(body), &v); err != nil {
+			return nil, err
+		}
+		ports = append(ports, v.New.Port, v.Old.Port)
+	}
+	return ports, rows.Err()
+}
+
+func (h *Hub) handlePorts(w http.ResponseWriter, r *http.Request) {
+	ports, err := h.Ports()
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(ports); err != nil {
+		log.Printf("write ports: %v", err)
+	}
+}

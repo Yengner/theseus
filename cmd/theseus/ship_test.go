@@ -50,3 +50,24 @@ func TestWaitForCancelsProbe(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestFreePortSkipsSavedAndUnreportedCopies(t *testing.T) {
+	// Leave only 3020 outside the hub's saved list. The first copy just took it.
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/ports" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		var ports []int
+		for port := 3001; port < 3020; port++ {
+			ports = append(ports, port)
+		}
+		json.NewEncoder(w).Encode(ports)
+	}))
+	defer hub.Close()
+	client := api.NewClient(hub.URL, "")
+	if port, err := freePort(t.Context(), client, 3020); err == nil || port != 0 {
+		t.Errorf("all ports are reserved, got port %d and error %v", port, err)
+	}
+}

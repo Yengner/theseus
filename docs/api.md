@@ -51,6 +51,12 @@ Each path below starts with `/v1/services/{service}`. For example,
 | PUT | `/versions` | CLI calls SetVersions to save both roles together. |
 | GET | `/overview` | Dashboard or ready reads the report, its age and pin details. |
 
+## Which ports are taken across all apps?
+
+`GET /v1/ports` returns both saved ports for every service, including
+stopped copies. [Client.Ports](../internal/api/versions.go) reads this list
+before ship chooses a port. A repeated number can reveal an older conflict.
+
 ## Access
 
 The hub allows GET and HEAD without a key. Other methods require the

@@ -66,6 +66,23 @@ func (c *Client) SetVersions(ctx context.Context, service string, v Versions) er
 	return nil
 }
 
+// Ports returns every port that some app's copies use.
+func (c *Client) Ports(ctx context.Context) ([]int, error) {
+	resp, err := c.send(ctx, http.MethodGet, "/v1/ports", nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, replyError(resp)
+	}
+	var ports []int
+	if err := json.NewDecoder(resp.Body).Decode(&ports); err != nil {
+		return nil, fmt.Errorf("read hub reply: %w", err)
+	}
+	return ports, nil
+}
+
 func versionsPath(service string) string {
 	return "/v1/services/" + url.PathEscape(service) + "/versions"
 }

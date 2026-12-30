@@ -8,6 +8,7 @@ import (
 	"net"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"time"
 
@@ -54,7 +55,7 @@ func shipCommit(ctx context.Context, out io.Writer, client *api.Client, service 
 		return err
 	}
 	c := copyOf{service: service, image: image, health: p.cfg.Health, settings: settings}
-	port, err := freePort(state.Router.Running)
+	port, err := freePort(ctx, client)
 	if err != nil {
 		return err
 	}
@@ -130,11 +131,16 @@ func freshState(ctx context.Context, client *api.Client, service string) (api.Ap
 	return state, nil
 }
 
-// freePort finds a port that nothing uses.
-func freePort(used api.Versions) (int, error) {
+// freePort finds a port that no app uses. Also skips the ones in busy.
+func freePort(ctx context.Context, client *api.Client, busy ...int) (int, error) {
+	taken, err := client.Ports(ctx) // includes apps that are stopped right now
+	if err != nil {
+		return 0, err
+	}
+	taken = append(taken, busy...)
 	for port := 3001; port <= 3020; port++ {
-		if port == used.New.Port || port == used.Old.Port {
-			continue // busy, even if that copy is down right now
+		if slices.Contains(taken, port) {
+			continue
 		}
 		l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
 		if err == nil {
@@ -164,7 +170,7 @@ func (c copyOf) start(ctx context.Context, port int) error {
 
 // firstShip starts a second copy of the same commit, so there's a backup from day one.
 func firstShip(ctx context.Context, out io.Writer, client *api.Client, c copyOf, first api.Version) error {
-	port, err := freePort(api.Versions{New: first})
+	port, err := freePort(ctx, client, first.Port)
 	if err != nil {
 		return cleanUp(ctx, c.service, first.Port, err)
 	}

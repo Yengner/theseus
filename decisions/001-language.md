@@ -27,9 +27,9 @@ Go, for all three programs.
 | Program | Responsibility |
 |---|---|
 | `cmd/theseus` | CLI that lets you control Theseus |
-| `cmd/hub` | Central server that stores state and coordinates decisions |
+| `cmd/theseus-hub` | Central server that stores state and coordinates decisions |
 | `cmd/agent` | Manages running containers and executes deployment plans |
-| `cmd/router` | Routes traffic and monitors feature health |
+| `cmd/theseus-router` | Routes traffic and monitors feature health |
 
 ## Why
 

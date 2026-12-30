@@ -35,7 +35,8 @@ to be available separately. Running `theseus deploy` doesn't set up that pair.
 
 | My question | Where I look |
 |---|---|
-| Which commands work locally and which call the hub? | [CLI and feature maps](cli.md) |
+| Which commands work locally and which call the hub? | [Command list](commands.md) |
+| Can I move scoring without moving games? | [GameTime feature map](cli.md) |
 | What travels over HTTP? | [API](api.md) |
 | Who decides whether to deploy? | [Hub and planner](hub.md) |
 | What happens when a container fails? | [Agent and Docker](agent.md) |

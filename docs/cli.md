@@ -1,55 +1,67 @@
-# CLI and feature maps
+# Giving scoring its own switch
 
-[Architecture](architecture.md) · [CLI source](../cmd/theseus/main.go)
+[All commands](commands.md) · [Decision 014](../decisions/014-nested-features.md)
 
-When I add a page to Deepvisor, I want to know which feature owns it.
-If I move reports to old, will the API it calls move too?
+My test for GameTime is simple. If I break scoring, can I keep the game
+page and home page on the new commit? First I need to see which feature
+owns each address.
 
-The [command list](commands.md) has the full syntax. Here I use `shop` as
-a sample service so I can trace one request through the code.
+## What I run in GameTime
 
-| Command | What happens |
-|---|---|
-| `theseus build` | Builds the latest commit locally without changing traffic. |
-| `theseus ship shop` | Builds, checks and switches to the latest commit. See [shipping](ship.md). |
-| `theseus ready shop` | Explains whether new should become the backup. |
-| `theseus versions shop` | Shows the pair saved by the hub. |
-| `theseus use shop c@3003 b@3001` | Sets new first and old second. See [manual swaps](ship.md). |
-| `theseus key` | Creates the local key once. It won't replace an existing key. |
-| `theseus deploy shop shop:v2` | Asks the hub to make v2 the desired image. |
-| `theseus status shop` | Shows the desired image, last agent report and plan history. |
-| `theseus pin shop reports "page fails"` | Sends reports traffic to old. |
-| `theseus pins shop` | Lists pinned features. |
-| `theseus unpin shop reports "fixed"` | Removes the override so normal routing resumes. |
+I commit the pages first. Theseus scans the last commit. If this is a
+fresh repo, I run `theseus init` once to create `theseus.yaml`.
 
-The CLI uses `http://127.0.0.1:7070` by default. Set `THESEUS_HUB` to
-change its destination. See [API access](api.md#access) before sending a key.
-
-## How a path becomes a feature
-
-```text
-Next.js app ── theseus init ──► theseus.yaml
-                                     │
-                              review the groups
-                                     │
-                                theseus map
-                                     ▼
-                              theseus.map.json ──► Router
+```bash
+theseus routes
 ```
 
-From the app repo I run `theseus routes` to see
-which feature owns each address and `theseus check` to catch mismatches.
-For example, a reports page and its data endpoint may need to move together.
+If scoring still belongs to games, I split it out. I quote the address
+so zsh passes the brackets through to Theseus.
 
-- `merge <into> <from>...` groups features or renames one.
-- `share <feature>` reserves a switch for a person. `unshare` allows automatic switching again.
-- After editing the groups, regenerate the map and restart the router so it loads the changes.
+```bash
+theseus split scoring '/games/[id]/scoring'
+theseus check
+theseus routes
+theseus start
+```
 
-## What changed between commits?
+Here's what I expect when the two pages are separate.
 
-`theseus fingerprint [commit]` gives each feature a short code based on its
-entry files and the local files they import. A shared helper can change
-several fingerprints. `theseus changed <old> [new]` compares two revisions.
+```text
+Address                 Before      After
+/games/[id]             games       games
+/games/[id]/scoring     games       scoring
+```
 
-Follow the code through [route discovery](../internal/routes),
-[Git access](../internal/gitrepo) and [fingerprinting](../internal/fingerprint).
+The split covers the folder, including any pages below it. A scoring
+API in another folder needs its own check. If I split a shared feature,
+the new one stays shared until I deliberately unshare it.
+
+## What I do after adding a page
+
+```bash
+theseus update
+git diff -- theseus.yaml
+theseus check
+theseus start
+```
+
+The update keeps my existing groups. A page already covered by a folder
+may need no YAML change at all. I still restart `theseus start` because the
+router needs the new address. For a manual router I use `theseus map`.
+
+```text
+Last commit ──► theseus update ──► theseus.yaml     folders and owners
+                                         │
+                                    theseus start
+                                         ▼
+                               map.json             addresses for the router
+```
+
+## Did my scoring fix touch games too?
+
+I run `theseus changed HEAD~1 HEAD` after a small commit. If I only
+edited the scoring page, I expect scoring to change. If games changed
+too, I check whether both pages import a file I touched.
+
+[Route discovery](../internal/routes) · [Git snapshots](../internal/gitrepo) · [Fingerprinting](../internal/fingerprint)
