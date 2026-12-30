@@ -46,12 +46,7 @@ func shipCommit(ctx context.Context, out io.Writer, client *api.Client, service 
 		return fmt.Errorf("%s is already new. Commit your changes first", commit)
 	}
 
-	if err := p.askGitHub(ctx, out, full); err != nil {
-		return err
-	}
-
-	initial := state.Router.Running
-	saved, err := client.Versions(ctx, service)
+	title, err := gitrepo.Title(ctx, p.root, commit)
 	if err != nil {
 		return err
 	}
@@ -60,67 +55,14 @@ func shipCommit(ctx context.Context, out io.Writer, client *api.Client, service 
 		return err
 	}
 
-	image, err := buildImage(ctx, out, full)
-	if err != nil {
-		return err
+	s := &shipping{
+		project: p, commit: commit, full: full, initial: state.Router.Running,
+		app: copyOf{service: service, health: p.cfg.Health, settings: settings},
 	}
-	c := copyOf{service: service, image: image, health: p.cfg.Health, settings: settings}
-	port, err := freePort(ctx, client)
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(out, "starting it on port %d, no visitors yet\n", port)
-	if err := c.start(ctx, port); err != nil {
-		return cleanUp(ctx, service, port, err)
-	}
-	if saved == (api.Versions{}) {
-		return firstShip(ctx, out, client, c, api.Version{Commit: commit, Port: port})
-	}
-
-	// Building takes a while, so look again before deciding.
-	state, err = freshState(ctx, client, service)
-	if err != nil {
-		return cleanUp(ctx, service, port, err)
-	}
-	if state.Router.Running != initial {
-		return errors.New("versions changed during the build, so nothing was stopped. Check theseus versions " + service)
-	}
-
-	decision := ship.Decide(state)
-	printDecision(out, decision)
-	candidate := api.Version{Commit: commit, Port: port}
-	promote := len(decision.Problems) == 0
-	after, retire := ship.Next(initial, candidate, promote)
-
-	// From here on, the new copy may have visitors, so an error never stops it.
-	if err := client.SetVersions(ctx, service, after); err != nil {
-		return fmt.Errorf("not sure the hub saved it, so nothing was stopped. Check: theseus versions %s: %w", service, err)
-	}
-	if err := waitForRouter(ctx, client, service, after); err != nil {
-		return err
-	}
-	fmt.Fprintf(out, "shipped: new is %s, old is %s\n", after.New.Commit, after.Old.Commit)
-
-	time.Sleep(5 * time.Second) // let the last visits finish
-	// A manual switch during the grace period may need the retiring copy again.
-	state, err = freshState(ctx, client, service)
-	if err != nil {
-		return fmt.Errorf("shipped, but could not verify the router again. Nothing was stopped: %w", err)
-	}
-	if state.Router.Running != after {
-		return errors.New("versions changed after shipping, so nothing was stopped")
-	}
-
-	stopped, err := docker.StopApp(ctx, service, retire.Port)
-	switch {
-	case err != nil:
-		return fmt.Errorf("shipped, but couldn't stop %s: %w", retire.Commit, err)
-	case stopped:
-		fmt.Fprintf(out, "stopped %s\n", retire.Commit)
-	default:
-		fmt.Fprintf(out, "the router moved off port %d. No matching Theseus container found, so check it manually\n", retire.Port)
-	}
-	return nil
+	s.recorder = newRecorder(client, out, service, commit, title, settings)
+	err = s.stations(ctx)
+	s.finish(s.ending(ctx, err))
+	return err
 }
 
 // freshState fails if the router is quiet, because then nobody can confirm a swap.
@@ -196,26 +138,155 @@ func (p *project) askGitHub(ctx context.Context, out io.Writer, full string) err
 	return nil
 }
 
-// firstShip starts a second copy of the same commit, so there's a backup from day one.
-func firstShip(ctx context.Context, out io.Writer, client *api.Client, c copyOf, first api.Version) error {
-	port, err := freePort(ctx, client, first.Port)
-	if err != nil {
-		return cleanUp(ctx, c.service, first.Port, err)
-	}
-	fmt.Fprintf(out, "first ship, so starting a backup copy on port %d\n", port)
-	if err := c.start(ctx, port); err != nil {
-		return cleanUp(ctx, c.service, first.Port, cleanUp(ctx, c.service, port, err))
-	}
+// shipping is one ship on its way through the stations.
+type shipping struct {
+	*project
+	*recorder
+	commit  string
+	full    string
+	initial api.Versions
+	app     copyOf
+	blocked bool // GitHub said no
+	live    bool // visitors are on the new copy
+}
 
-	both := api.Versions{New: first, Old: api.Version{Commit: first.Commit, Port: port}}
-	if err := client.SetVersions(ctx, c.service, both); err != nil {
-		return fmt.Errorf("not sure the hub saved it. Check: theseus versions %s: %w", c.service, err)
-	}
-	if err := waitForRouter(ctx, client, c.service, both); err != nil {
+// stations sends the commit through each step, and stops at the first one that fails.
+func (s *shipping) stations(ctx context.Context) error {
+	err := s.step("Ask GitHub", func(out io.Writer) error { return s.askGitHub(ctx, out, s.full) })
+	if err != nil {
+		s.blocked = true
 		return err
 	}
-	fmt.Fprintf(out, "shipped: new and old are both %s\n", first.Commit)
+
+	err = s.step("Build", func(out io.Writer) (err error) {
+		// The commit GitHub checked, even if you committed since.
+		s.app.image, err = buildImage(ctx, out, out, s.full)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+
+	next := api.Version{Commit: s.commit}
+	err = s.step("Start the new copy", func(out io.Writer) (err error) {
+		if next.Port, err = freePort(ctx, s.client); err != nil {
+			return err
+		}
+		return s.start(ctx, out, next.Port)
+	})
+	if err != nil {
+		return err
+	}
+
+	saved, err := s.client.Versions(ctx, s.app.service)
+	if err != nil {
+		return cleanUp(ctx, s.app.service, next.Port, err)
+	}
+	if saved == (api.Versions{}) {
+		return s.firstShip(ctx, next)
+	}
+
+	var retire api.Version
+	var after api.Versions
+	err = s.step("Switch visitors", func(out io.Writer) error {
+		// Building takes a while, so look again before deciding.
+		state, err := freshState(ctx, s.client, s.app.service)
+		if err != nil {
+			return cleanUp(ctx, s.app.service, next.Port, err)
+		}
+		if state.Router.Running != s.initial {
+			return errors.New("versions changed during the build, so nothing was stopped. Check theseus versions " + s.app.service)
+		}
+		d := ship.Decide(state)
+		printDecision(out, d)
+
+		after, retire = ship.Next(state.Router.Running, next, len(d.Problems) == 0)
+		return s.switchTo(ctx, out, after)
+	})
+	if err != nil {
+		return err
+	}
+
+	return s.step("Stop the spare copy", func(out io.Writer) error {
+		time.Sleep(5 * time.Second) // let the last visits finish
+		// A manual switch during the grace period may need the retiring copy again.
+		state, err := freshState(ctx, s.client, s.app.service)
+		if err != nil {
+			return fmt.Errorf("shipped, but could not verify the router again. Nothing was stopped: %w", err)
+		}
+		if state.Router.Running != after {
+			return errors.New("versions changed after shipping, so nothing was stopped")
+		}
+
+		stopped, err := docker.StopApp(ctx, s.app.service, retire.Port)
+		switch {
+		case err != nil:
+			return fmt.Errorf("shipped, but couldn't stop %s: %w", retire.Commit, err)
+		case stopped:
+			fmt.Fprintf(out, "stopped %s\n", retire.Commit)
+		default:
+			fmt.Fprintf(out, "nothing uses port %d now. Theseus didn't start it, so stop it yourself\n", retire.Port)
+		}
+		return nil
+	})
+}
+
+// firstShip starts a second copy of the same commit, so there's a backup from day one.
+func (s *shipping) firstShip(ctx context.Context, first api.Version) error {
+	backup := api.Version{Commit: first.Commit}
+	err := s.step("Start a backup copy", func(out io.Writer) (err error) {
+		if backup.Port, err = freePort(ctx, s.client, first.Port); err != nil {
+			return cleanUp(ctx, s.app.service, first.Port, err)
+		}
+		if err := s.start(ctx, out, backup.Port); err != nil {
+			return cleanUp(ctx, s.app.service, first.Port, err)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return s.step("Switch visitors", func(out io.Writer) error {
+		return s.switchTo(ctx, out, api.Versions{New: first, Old: backup})
+	})
+}
+
+// start runs a copy that no visitor can reach yet. If it isn't healthy, it's removed.
+func (s *shipping) start(ctx context.Context, out io.Writer, port int) error {
+	fmt.Fprintf(out, "starting it on port %d, no visitors yet\n", port)
+	if err := s.app.start(ctx, port); err != nil {
+		return cleanUp(ctx, s.app.service, port, err)
+	}
+	fmt.Fprintf(out, "%s answers, so it's healthy\n", s.app.health)
 	return nil
+}
+
+// switchTo moves visitors. The new copy may have some from here on, so an error never stops it.
+func (s *shipping) switchTo(ctx context.Context, out io.Writer, v api.Versions) error {
+	if err := s.client.SetVersions(ctx, s.app.service, v); err != nil {
+		return fmt.Errorf("not sure the hub saved it, so nothing was stopped. Check: theseus versions %s: %w", s.app.service, err)
+	}
+	if err := waitForRouter(ctx, s.client, s.app.service, v); err != nil {
+		return err
+	}
+	s.live = true
+	fmt.Fprintf(out, "shipped: new is %s, old is %s\n", v.New.Commit, v.Old.Commit)
+	return nil
+}
+
+// ending turns how the ship went into one word for the runs page.
+func (s *shipping) ending(ctx context.Context, err error) string {
+	switch {
+	case s.live: // even if a later step failed, visitors have the new version
+		return api.RunShipped
+	case ctx.Err() != nil:
+		return api.RunStopped
+	case s.blocked:
+		return api.RunBlocked
+	case err != nil:
+		return api.RunFailed
+	}
+	return api.RunShipped
 }
 
 // waitForRouter waits until the router says it uses v.

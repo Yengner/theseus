@@ -3,53 +3,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Theseus</title>
-<style>
-  :root {
-    --bg: #eef1f0; --card: #fbfcfb; --ink: #1c2826; --soft: #566662; --line: #d3dbd8;
-    --old: #f0dfc2; --old-edge: #a86f1d; --old-ink: #6b430b;
-    --bad: #b3261e; --good: #1f7a4d;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #141b1a; --card: #1d2624; --ink: #e6ecea; --soft: #9aaba6; --line: #303c39;
-      --old: #3a2d18; --old-edge: #d59a45; --old-ink: #f0c98c;
-      --bad: #ff8f85; --good: #6fd3a0;
-    }
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, sans-serif; }
-  main { max-width: 1080px; margin: 0 auto; padding: 28px 20px 60px; }
-  header { display: flex; flex-wrap: wrap; gap: 6px 22px; align-items: baseline; }
-  h1 { font-size: 24px; margin: 0 auto 0 0; letter-spacing: -.01em; }
-  h2 { font-size: 16px; margin: 34px 0 10px; }
-  .soft { color: var(--soft); }
-  .good { color: var(--good); }
-  .bad { color: var(--bad); font-weight: 600; }
-  #alerts { list-style: none; margin: 18px 0 0; padding: 0; background: var(--card);
-    border: 1px solid var(--line); border-radius: 8px; }
-  #alerts li { padding: 12px 16px; }
-  #alerts li + li { border-top: 1px solid var(--line); }
-  #alerts.trouble { border: 2px solid var(--bad); }
-  /* Each feature is a plank. Old planks look like older wood. */
-  #planks { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
-  .plank { background: var(--card); border: 1px solid var(--line); border-left: 5px solid var(--line);
-    border-radius: 4px; padding: 10px 14px; min-width: 0; }
-  .plank.old { background: var(--old); border-color: var(--old-edge); }
-  .plank.failing { border-left-color: var(--bad); }
-  .plank div { display: flex; justify-content: space-between; gap: 10px; }
-  .plank b { overflow-wrap: anywhere; }
-  .plank.old span, .plank.old p { color: var(--old-ink); }
-  .plank p { margin: 2px 0 0; font-size: 14px; color: var(--soft); overflow-wrap: anywhere; }
-  .stale #planks { opacity: .45; }
-  table { width: 100%; border-collapse: collapse; }
-  td { padding: 8px 14px 8px 0; border-top: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
-  td:first-child { white-space: nowrap; color: var(--soft); }
-</style>
+<link rel="stylesheet" href="/style.css">
 <main>
   <header>
     <h1 id="name">Theseus</h1>
     <span id="new"></span><span id="old"></span><span id="heard" class="soft"></span>
   </header>
+  <nav><a id="tab-features" aria-current="page">Features</a><a id="tab-runs">Runs</a></nav>
   <ul id="alerts" aria-live="polite"></ul>
   <h2>Features</h2>
   <div id="planks"></div>
@@ -59,7 +19,10 @@
 <script>
 const service = decodeURIComponent(location.pathname.split("/").pop());
 const $ = id => document.getElementById(id);
-$("name").textContent = document.title = service + " · Theseus";
+$("tab-features").href = location.pathname;
+$("tab-runs").href = location.pathname + "/runs";
+$("name").textContent = service;
+document.title = service + " · Theseus";
 
 // el makes an element. Text goes in as text, so a reason can never run as code.
 function el(tag, text, cls) {
@@ -84,7 +47,7 @@ function draw(o) {
   document.body.classList.toggle("stale", stale);
 
   for (const [id, up] of [["new", r.new_up], ["old", r.old_up]]) {
-    const commit = r.running?.[id]?.commit;
+    const commit = r.running?.[id].commit;
     const label = !commit || commit === "unknown" ? id : id + " (" + commit + ")";
     $(id).textContent = label + (stale ? ": unknown" : up ? " is up" : " is down");
     $(id).className = stale ? "soft" : up ? "good" : "bad";

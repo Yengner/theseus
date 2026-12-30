@@ -44,7 +44,7 @@ func run(args []string, out io.Writer) error {
 		}
 		return shipCommit(ctx, out, client, args[1])
 	case len(args) == 1 && args[0] == "build":
-		_, err := buildImage(ctx, out, "HEAD")
+		_, err := buildImage(ctx, out, os.Stderr, "HEAD")
 		return err
 	case len(args) == 1 && args[0] == "key":
 		return makeKey(out)

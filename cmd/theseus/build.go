@@ -13,7 +13,7 @@ import (
 )
 
 // buildImage archives the selected revision, even if HEAD moves during checks.
-func buildImage(ctx context.Context, out io.Writer, ref string) (string, error) {
+func buildImage(ctx context.Context, out, log io.Writer, ref string) (string, error) {
 	p, err := openProject(ctx)
 	if err != nil {
 		return "", err
@@ -48,7 +48,7 @@ func buildImage(ctx context.Context, out io.Writer, ref string) (string, error) 
 	}
 	image := strings.ToLower(p.cfg.App) + ":" + commit // Docker doesn't allow capital letters
 	fmt.Fprintln(out, "building", image)
-	if err := docker.Build(ctx, image, commit, settings, files, os.Stderr); err != nil {
+	if err := docker.Build(ctx, image, commit, settings, files, log); err != nil {
 		return "", err
 	}
 	fmt.Fprintln(out, "built", image)

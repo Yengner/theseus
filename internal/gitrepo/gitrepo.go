@@ -100,3 +100,9 @@ func Uncommitted(ctx context.Context, dir string) ([]string, error) {
 func Archive(ctx context.Context, dir, commit string) ([]byte, error) {
 	return git(ctx, dir, "archive", "--format=tar", commit)
 }
+
+// Title returns the first line of a commit's message.
+func Title(ctx context.Context, dir, ref string) (string, error) {
+	out, err := git(ctx, dir, "log", "-1", "--format=%s", ref)
+	return strings.TrimSpace(string(out)), err
+}

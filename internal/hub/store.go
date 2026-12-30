@@ -63,6 +63,15 @@ CREATE TABLE IF NOT EXISTS versions (
 	service TEXT PRIMARY KEY,
 	body    TEXT NOT NULL
 );
+
+-- Every ship, with its steps and their output.
+CREATE TABLE IF NOT EXISTS runs (
+	service    TEXT NOT NULL,
+	id         TEXT NOT NULL,
+	body       TEXT NOT NULL,
+	updated_at INTEGER NOT NULL, -- seconds since 1970
+	PRIMARY KEY (service, id)
+);
 `
 
 // Open opens the hub's database file, creating it if needed

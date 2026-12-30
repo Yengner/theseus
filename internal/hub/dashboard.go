@@ -62,6 +62,10 @@ func (h *Hub) events(query, service string) ([]Event, error) {
 	if err != nil {
 		return nil, err
 	}
+	return readEvents(rows)
+}
+
+func readEvents(rows *sql.Rows) ([]Event, error) {
 	defer rows.Close()
 
 	list := []Event{}

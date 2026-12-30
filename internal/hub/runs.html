@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Theseus runs</title>
+<link rel="stylesheet" href="/style.css">
+<main>
+  <header><h1 id="name">Theseus</h1><span id="problem" class="bad" aria-live="polite"></span></header>
+  <nav><a id="tab-features">Features</a><a id="tab-runs" aria-current="page">Runs</a></nav>
+  <p id="empty" class="soft" hidden>No runs yet. Type <code>theseus ship</code> in this app's folder, and it shows up here.</p>
+  <div id="runs" hidden>
+    <div id="list"></div>
+    <section id="one">
+      <h2 id="title"></h2>
+      <p id="about"></p>
+      <p id="went"></p>
+      <div id="steps"></div>
+      <pre id="output" tabindex="0"></pre>
+    </section>
+  </div>
+</main>
+<script>
+const service = decodeURIComponent(location.pathname.split("/")[2]);
+const $ = id => document.getElementById(id);
+const base = "/v1/services/" + encodeURIComponent(service) + "/runs";
+$("name").textContent = service;
+document.title = service + " runs · Theseus";
+$("tab-features").href = "/apps/" + encodeURIComponent(service);
+$("tab-runs").href = location.pathname;
+
+// el makes an element. Text goes in as text, so output can never run as code.
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+const unset = at => !at || at.startsWith("0001");
+const when = at => new Date(at)
+  .toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+function took(x, going) {
+  if (unset(x.finished) && !going) return "";
+  const s = Math.max(0, Math.round(((unset(x.finished) ? Date.now() : new Date(x.finished)) - new Date(x.started)) / 1000));
+  return s < 60 ? s + "s" : Math.floor(s / 60) + "m " + s % 60 + "s";
+}
+const words = { running: "Running", shipped: "Shipped", blocked: "Blocked by GitHub", failed: "Failed", stopped: "Stopped" };
+const nameOf = r => r.switched?.length ? "Shipped, then recovered" : words[r.status] || r.status;
+
+let run;        // the run on the right, with its output
+let picked;     // the step you clicked, or undefined to follow along
+
+async function get(path) {
+  const res = await fetch(path);
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+function drawList(runs, chosen) {
+  $("list").replaceChildren(...runs.map(r => {
+    const a = el("a", "", r.switched?.length ? "recovered" : r.status);
+    a.href = "#" + r.id;
+    if (r.id === chosen.id) a.setAttribute("aria-current", "true");
+    a.append(el("b", r.title || r.commit), el("small", nameOf(r) + ", " + when(r.started)));
+    return a;
+  }));
+}
+
+function drawRun(chosen) {
+  const going = run.status === "running";
+  $("title").textContent = run.title || run.commit;
+  $("about").textContent = [nameOf(chosen), run.commit, when(run.started), took(run, going)].filter(Boolean).join(" · ");
+  $("went").textContent = (chosen.switched || [])
+    .map(e => e.feature + " went back to old at " + when(e.at.replace(" ", "T") + "Z") + ": " + e.reason).join("\n");
+
+  // Show the step you clicked. Otherwise the one that failed, or the newest.
+  const failed = run.steps.findIndex(s => s.status === "failed");
+  const show = picked ?? (failed >= 0 ? failed : run.steps.length - 1);
+  while ($("steps").children.length > run.steps.length) $("steps").lastChild.remove();
+  run.steps.forEach((s, i) => { // keep the same buttons, so keyboard focus isn't lost
+    let b = $("steps").children[i];
+    if (!b) {
+      b = el("button");
+      b.append(el("span"), el("small"));
+      b.onclick = () => { picked = i; drawRun(b.chosen); };
+      $("steps").append(b);
+    }
+    const state = s.status === "running" && !going ? "stopped" : s.status;
+    b.chosen = chosen;
+    b.className = state;
+    b.setAttribute("aria-pressed", i === show);
+    b.children[0].textContent = s.name;
+    b.children[1].textContent = [state, took(s, going)].filter(Boolean).join(", ");
+  });
+
+  const out = $("output"), text = run.steps[show]?.output || "No output.";
+  if (out.textContent !== text) {
+    const atEnd = out.scrollHeight - out.scrollTop - out.clientHeight < 30;
+    out.textContent = text;
+    if (atEnd || out.dataset.step !== run.id + show) out.scrollTop = out.scrollHeight;
+    out.dataset.step = run.id + show;
+  }
+}
+
+async function refresh() {
+  const runs = await get(base);
+  $("empty").hidden = runs.length > 0;
+  $("runs").hidden = runs.length === 0;
+  if (!runs.length) return;
+  const chosen = runs.find(r => r.id === location.hash.slice(1)) || runs[0];
+  if (run?.id !== chosen.id) picked = undefined;
+  if (run?.id !== chosen.id || run.status === "running" || run.status !== chosen.status) {
+    run = await get(base + "/" + encodeURIComponent(chosen.id));
+  }
+  drawList(runs, chosen);
+  drawRun(chosen);
+}
+
+let timer;
+async function loop() {
+  clearTimeout(timer);
+  try {
+    await refresh();
+    $("problem").textContent = "";
+  } catch (err) {
+    $("problem").textContent = "Can't load from the hub: " + err.message;
+  }
+  clearTimeout(timer);
+  timer = setTimeout(loop, 1000);
+}
+addEventListener("hashchange", loop);
+loop();
+</script>
+</html>
