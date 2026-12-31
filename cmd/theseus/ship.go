@@ -25,7 +25,7 @@ import (
 )
 
 // shipCommit puts the last commit in front of users, and keeps a healthy copy behind it.
-func shipCommit(ctx context.Context, out io.Writer, client *api.Client, service string) error {
+func shipCommit(ctx context.Context, out io.Writer, client *api.Client, service, despite string) error {
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM) // Ctrl+C still cleans up
 	defer stop()
 
@@ -60,7 +60,7 @@ func shipCommit(ctx context.Context, out io.Writer, client *api.Client, service 
 	}
 
 	s := &shipping{
-		project: p, commit: commit, full: full, initial: state.Router.Running,
+		project: p, commit: commit, despite: despite, full: full, initial: state.Router.Running,
 		app: copyOf{service: service, health: p.cfg.Health, settings: settings},
 	}
 	s.recorder = newRecorder(client, out, service, commit, title, settings)
@@ -144,6 +144,8 @@ func (p *project) askGitHub(ctx context.Context, out io.Writer, full string) err
 
 // shipping is one ship on its way through the stations.
 type shipping struct {
+	despite  string // why a person wants to ship when nobody can tell if it works
+	inCanary bool   // some visitors may be on the new copy
 	*project
 	*recorder
 	commit  string
@@ -200,13 +202,18 @@ func (s *shipping) stations(ctx context.Context) error {
 		return s.firstShip(ctx, next)
 	}
 
+	err = s.step("Canary", func(out io.Writer) error { return s.tryCanary(ctx, out, next) })
+	if err != nil {
+		return err
+	}
+
 	var retire api.Version
 	var after api.Versions
 	err = s.step("Switch visitors", func(out io.Writer) error {
 		// Building takes a while, so look again before deciding.
 		state, err := freshState(ctx, s.client, s.app.service)
 		if err != nil {
-			return cleanUp(ctx, s.app.service, next.Port, err)
+			return s.drop(ctx, next.Port, err)
 		}
 		if state.Router.Running != s.initial {
 			return errors.New("versions changed during the build, so nothing was stopped. Check theseus versions " + s.app.service)
@@ -215,7 +222,10 @@ func (s *shipping) stations(ctx context.Context) error {
 		printDecision(out, d)
 
 		after, retire = ship.Next(state.Router.Running, next, len(d.Problems) == 0)
-		return s.switchTo(ctx, out, after)
+		if err := s.switchTo(ctx, out, after); err != nil {
+			return err
+		}
+		return s.endCanary(ctx) // the canary is new now, so nobody moves
 	})
 	if err != nil {
 		return err
@@ -288,9 +298,13 @@ func (s *shipping) checkFeatures(ctx context.Context, out io.Writer, port int, f
 	if len(broken) > 0 {
 		return fmt.Errorf("broken on the new copy: %s", strings.Join(broken, ", "))
 	}
+	if len(unsure) > 0 && s.despite != "" {
+		fmt.Fprintf(out, "can't tell if %s works, shipping anyway: %s\n", strings.Join(unsure, ", "), s.despite)
+		return nil
+	}
 	if len(unsure) > 0 {
 		return fmt.Errorf("can't tell if this release works, because it's failing for people today too: %s. "+
-			"Something outside may be down. Try again when it's back", strings.Join(unsure, ", "))
+			"Something outside may be down. Try again when it's back. %s", strings.Join(unsure, ", "), despiteHint)
 	}
 	return nil
 }
@@ -393,13 +407,18 @@ func waitFor(ctx context.Context, limit time.Duration, problem string, done func
 
 // cleanUp removes a copy that never got visitors, and explains why.
 func cleanUp(ctx context.Context, service string, port int, why error) error {
+	return fmt.Errorf("not shipped, and users saw nothing: %w", removeCopy(ctx, service, port, why))
+}
+
+// removeCopy stops a copy, and adds the last lines it printed to the reason.
+func removeCopy(ctx context.Context, service string, port int, why error) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	logs := docker.AppLogs(ctx, service, port)
 	if _, err := docker.StopApp(ctx, service, port); err != nil {
 		why = errors.Join(why, err)
 	}
-	return fmt.Errorf("not shipped, and users saw nothing: %w\n%s", why, logs)
+	return fmt.Errorf("%w\n%s", why, logs)
 }
 
 // printReady shows what ship would do with today's versions. It changes nothing.

@@ -64,6 +64,13 @@ CREATE TABLE IF NOT EXISTS versions (
 	body    TEXT NOT NULL
 );
 
+-- A new copy that only some visitors get. Ship keeps renewing it.
+CREATE TABLE IF NOT EXISTS canaries (
+	service    TEXT PRIMARY KEY,
+	body       TEXT NOT NULL,
+	renewed_at INTEGER NOT NULL -- seconds since 1970
+);
+
 -- Every ship, with its steps and their output.
 CREATE TABLE IF NOT EXISTS runs (
 	service    TEXT NOT NULL,

@@ -14,6 +14,7 @@ Set up
 Run and ship
   start                     run the hub and this app's router
   ship                      put the last commit in front of users
+  ship --despite <reason>   ship when an outage means nobody can tell if it works
   ready                     show whether new is healthy enough to become old
   build                     only build the image
 

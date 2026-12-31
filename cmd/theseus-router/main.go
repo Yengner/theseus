@@ -94,7 +94,6 @@ func main() {
 	table := routes.NewTable(features)
 
 	newApp, oldApp := newVersion("new"), newVersion("old")
-	files := withFallback(proxyTo(newApp), oldApp.handler)
 	visits, oldVisits := newTracker(), newTracker()
 
 	ctx := context.Background()
@@ -104,6 +103,10 @@ func main() {
 	}
 	hub := api.NewClient(hubURL, secret)
 	hc := health.New(nil)
+	trial := newCanary(hc)
+	files := withFallback(proxyTo(newApp), oldApp.handler)
+	trialFiles := withFallback(proxyTo(trial.app), files)
+	go trial.watch(ctx, hub, *service)
 	// Start fresh so the last pair's errors don't count against this pair.
 	resetVisits := func() {
 		visits.forgetAll()
@@ -157,7 +160,7 @@ func main() {
 
 	go sendReports(ctx, hub, *service, func() api.RouterReport {
 		report := newReport(features, visits, oldVisits, pins, rescues, newApp, oldApp)
-		report.Running = *copies.current.Load()
+		report.Running, report.Canary = *copies.current.Load(), trial.report()
 		return report
 	})
 
@@ -165,11 +168,21 @@ func main() {
 		path := r.URL.Path
 		feature := table.Feature(path)
 		rescued := oldApp.up.Load() && rescues.wantsOld(feature, r.Method)
-		v := choose(rescued || pins.has(feature), newApp, oldApp)
+		pinned := pins.has(feature)
+		static := strings.HasPrefix(path, "/_next/static/")
+		if !rescued && !pinned && trial.takes(w, r) { // a feature on old stays there
+			if static {
+				trialFiles.ServeHTTP(w, r)
+			} else {
+				serve(trial.app.handler, w, r, feature, trial.add)
+			}
+			return
+		}
+		v := choose(rescued || pinned, newApp, oldApp)
 		switch {
 		case v == nil:
 			http.Error(w, "This page is down for a moment. Please try again soon.", http.StatusServiceUnavailable)
-		case v == newApp && strings.HasPrefix(path, "/_next/static/"):
+		case v == newApp && static:
 			files.ServeHTTP(w, r)
 		case rescued:
 			serve(v.handler, w, r, feature, rescues.result)

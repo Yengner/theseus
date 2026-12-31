@@ -1,76 +1,78 @@
-# Commands I use while testing
+# Commands
 
-[Set up](#set-up) · [Run and ship](#run-and-ship) · [Fix](#fix) · [Look](#look)
+Run `theseus help` to see the list for your version.
 
-In GameTime I type `theseus pins`. From the Theseus repo I type
-`theseus pins gametime`. Both ask the same hub. The short form reads
-`app` from the project's `theseus.yaml` and lowercases it. An explicit
-name wins. Both `theseus` and `theseus help` print grouped help.
+Inside an app's folder you can leave out `<service>`. Anywhere else, name the app:
+`theseus pins deepvisor`.
 
-## Set up
+## Start
 
-From the Theseus repo I run `go install ./cmd/...` to install the CLI
-and its helpers together. Then I switch to the app repo. Theseus scans
-the last commit, so I commit new pages first.
-
-| Command | When I use it |
+| Command | What it does |
 |---|---|
-| `theseus init` | Draft the first `theseus.yaml`. It leaves an existing file alone. |
-| `theseus update` | Add uncovered pages and drop missing entries after a commit. |
-| `theseus split scoring '/games/[id]/scoring'` | Give the scoring folder [its own switch](cli.md). |
-| `theseus merge <into> <from>...` | Join groups or rename a feature. |
-| `theseus share <feature>` | Require a person to switch this feature. |
-| `theseus unshare <feature>` | Allow automatic switches again. |
-| `theseus check` | Find missing owners, tied entries and paths that disappeared. |
-| `theseus routes` | See which feature owns each address. |
+| `theseus start` | Runs this app's router, and the hub if it isn't running yet. Ctrl+C stops both |
 
-Commands that rewrite the YAML can drop my comments. I check
-`git diff -- theseus.yaml` afterward. When the routes change, I restart
-`theseus start` so the router gets a fresh map.
+The first app gets port 8090, the next one 8091. Everything Theseus saves is in
+`~/.theseus`. If you add or move a page, commit it and start again.
 
-## Run and ship
+## Set up an app
 
-```bash
-# Terminal 1, from the app repo
-theseus start
+Run these inside your app's folder. They read your last commit, so commit first.
 
-# Terminal 2, same repo
-theseus versions
-theseus pins
-theseus ready
-```
-
-I open the app URL printed in terminal 1. The router takes the first
-free port from 8090 through 8099. If the window says it also runs the
-hub, Ctrl+C stops both. Other routers can keep serving, but they lose
-the hub until I bring it back. A router that reused a hub leaves it alone.
-
-| Command | What happens |
+| Command | What it does |
 |---|---|
-| `theseus start` | Checks routes, creates the key if missing, writes a map, starts or reuses the hub and runs the router. |
-| `theseus ready` | Explains the backup decision. Nothing moves. |
-| `theseus build` | Builds the last commit locally. Traffic stays put. |
-| `theseus ship` | Builds the last commit and changes traffic. I check [the backup first](ship.md). |
+| `theseus init` | Finds the features and writes `theseus.yaml`. It never replaces an existing file |
+| `theseus routes` | Lists every address and its feature |
+| `theseus check` | Fails if an address is missing, counted twice, or a listed path doesn't exist |
+| `theseus update` | Adds new pages to `theseus.yaml` and drops deleted ones |
+| `theseus split <name> <address>` | Gives one page its own feature |
+| `theseus merge <into> <from>...` | Joins features, or renames one |
+| `theseus share <feature>` | Only a person can switch it |
+| `theseus unshare <feature>` | Theseus can switch it |
+| `theseus map` | Writes `theseus.map.json`, if you run the router yourself. `start` does this for you |
 
-Starting the router doesn't start the app containers. On a fresh app
-I use [the first ship](ship.md#first-ship) to create the pair.
+`update`, `split`, `merge`, `share`, and `unshare` rewrite `theseus.yaml`, so comments you added by
+hand are lost.
 
-I can list build and runtime settings separately in `theseus.yaml`.
-Build values can end up in the image. I keep secrets out of that list.
+After you add or move a page, run `theseus update`.
+
+## See what changed
+
+Run these inside your app's folder.
+
+| Command | What it does |
+|---|---|
+| `theseus changed <old> [new]` | Shows which features changed between two commits |
+| `theseus fingerprint [commit]` | Shows a code for each feature. The same code means the same files |
+
+These don't look at package updates, so "same" isn't a promise if you changed
+`package.json`.
+
+## Ship
+
+The hub and router have to be running. Run `ship` and `build` inside your app's
+folder.
+
+| Command | What it does |
+|---|---|
+| `theseus key` | Makes the secret key in `~/.theseus/key`. It never replaces or prints it |
+| `theseus ship <service>` | Builds the last commit and puts it in front of users |
+| `theseus build` | Only builds the image |
+| `theseus ready <service>` | Shows whether today's new is healthy enough to become old |
+| `theseus versions <service>` | Shows which copy is new and which is old |
+| `theseus use <service> <new> <old>` | Switches copies by hand, each like `8a1baf1d02c3@3003` |
+
+If your build needs settings, list them in `theseus.yaml`. They end up inside the
+image, so never list a secret:
 
 ```yaml
 build:
   env_file: ".env.local"
-  args: [NEXT_PUBLIC_API_URL]
-run:
-  env_file: ".env.run"
-  args: [DATABASE_URL]
+  args:
+    - NEXT_PUBLIC_API_URL
 ```
 
-### What I want GitHub to confirm
-
-In GameTime I added this to `theseus.yaml`. I use the job name I see
-on GitHub and sign in with `gh auth login` on my Mac.
+To only ship commits that are merged and passed on GitHub, add this. It needs GitHub's
+`gh` program, signed in:
 
 ```yaml
 ship:
@@ -78,59 +80,76 @@ ship:
   check: "check"
 ```
 
-When I run `theseus ship`, Theseus asks whether the commit is on
-GitHub's `main` and whether the named check passed on that commit.
-It gives the check a minute to appear and up to 15 minutes to finish.
-If GitHub can't answer or the check fails, the build doesn't start.
-A commit I make while waiting stays out of this release.
+`ship` waits up to 15 minutes for the check. If GitHub doesn't answer, it refuses. `pin`
+and `use` never ask GitHub, so you can still go back to the old version.
 
-Both settings go together. Leaving out the whole rule keeps the older
-behavior with a warning. I can still use `pin` and `use` during a GitHub
-outage. Switching versions won't undo a database change.
+Before anyone sees a release, `ship` opens every page on the new copy. A page like
+`/games/[id]` needs a real example:
 
-## Fix
+```yaml
+features:
+  games:
+    entry:
+      - "src/app/games/"
+    try:
+      - "/games/2025_22_SEA_NE"
+```
 
-A wrong score with a 200 response looks healthy to the router. That's
-when I pin scoring myself. The hub records the reason.
+If a page is broken, or fails for people today too so nobody can tell, it doesn't ship.
 
-| Command | What changes |
+Then 5% of visitors get the new copy, then 25%, then 50%. `ship` stops and sends everyone
+back if a feature does clearly worse there than for everyone else. If `ship` itself dies, they
+go back within about 15 seconds.
+
+`theseus ship --despite "why"` ships when something outside is down, so nobody can tell if the
+release works. It can't push through a page that the release broke.
+
+Every ship is saved. See them all, with their output, at
+`http://localhost:7070/apps/<service>/runs`. The values under `run:` in
+`theseus.yaml` are hidden from the saved output.
+
+Theseus only stops containers it started. `ship` doesn't undo database changes.
+
+## Switch features
+
+The hub has to be running. A reason is required, and it's saved in the history.
+
+| Command | What it does |
 |---|---|
-| `theseus pin scoring "wrong total"` | Send scoring to old. Leave the rest of the game alone. |
-| `theseus unpin scoring "verified the fix"` | Remove the pin after checking the fix on new. |
-| `theseus use <new> <old>` | Assign two running copies by hand. Each argument looks like `8a1baf1d02c3@3003`. |
+| `theseus pin <service> <feature> <reason>` | Sends a feature to the old version |
+| `theseus unpin <service> <feature> <reason>` | Sends it back to the new version |
+| `theseus pins <service>` | Lists what's on the old version |
 
-Manual pins need the hub. During an outage the router keeps pending
-automatic switches in [its own files](router.md#recovering-a-switch).
+```bash
+theseus pin deepvisor reports "wrong totals"
+theseus unpin deepvisor reports "fixed the totals"
+```
 
-## Look
+A pin stays until you remove it.
 
-| My question | Command |
+## Run one container with the agent
+
+| Command | What it does |
 |---|---|
-| Which pair did the hub save? | `theseus versions` |
-| Which pins has the hub confirmed? | `theseus pins` |
-| Which features changed in my last commit? | `theseus changed HEAD~1 HEAD` |
-| What fingerprint did each feature get? | `theseus fingerprint [commit]` |
-| What image and plans did the agent report? | `theseus status` |
-
-I compare the saved pair with the [GameTime dashboard](http://127.0.0.1:7070/apps/gametime)
-to see what the router last reported. A package update can still change
-behavior without changing a fingerprint.
+| `theseus deploy <service> <image>` | Sets the image that should run |
+| `theseus status <service>` | Shows what's wanted, what's running, and recent changes |
 
 ## Programs
 
-I use these when I want to run the pieces separately from the Theseus repo.
+`theseus start` runs the first two for you. Run these from the Theseus folder.
 
-| Command | Why I'd run it |
+| Command | What it does |
 |---|---|
-| `theseus key` | Create the key before starting the hub manually. |
-| `theseus map` | Write `theseus.map.json` in the app repo for a manual router. |
-| `theseus-hub -db "$HOME/.theseus/hub.db"` | Keep the hub in its own terminal while I restart routers. |
-| `theseus-router -service gametime -map /path/to/theseus.map.json -health / -state "$HOME/.theseus" -addr 127.0.0.1:8091` | Choose the router address and state folder myself. |
-| `go run ./cmd/agent` | Run the [single-container agent](agent.md). |
-| `theseus deploy <service> <image>` | Ask the agent to replace one container. This command still needs the service name. |
-| `go run ./cmd/fakeapp -port 3001 -break /reports` | Run a stand-in with broken reports. |
+| `go run ./cmd/theseus-hub` | Starts the hub and dashboard on port 7070 |
+| `go run ./cmd/theseus-router -service <name> -map <file>` | Starts the router on port 8090 |
+| `go run ./cmd/agent` | Starts the agent |
+| `go run ./cmd/fakeapp -port 3001 -break /reports` | Starts a stand-in app you can break |
 
-`THESEUS_HUB` points the CLI and router at an existing hub. Automatic
-startup uses the default `http://127.0.0.1:7070`. `THESEUS_KEY_FILE`
-overrides the key path. Start keeps the database and app folders beside
-that key, normally in `~/.theseus/`.
+Until the first `ship`, the router expects new on port 3001 and old on port 3002.
+
+## Settings
+
+| Name | What it does |
+|---|---|
+| `THESEUS_HUB` | Uses a hub other than `http://127.0.0.1:7070` |
+| `THESEUS_KEY_FILE` | Uses a key file other than `~/.theseus/key` |
