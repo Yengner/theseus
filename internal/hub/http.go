@@ -33,6 +33,8 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/services/{service}/runs", h.handleRuns)
 	mux.HandleFunc("GET /v1/services/{service}/runs/{id}", h.handleRun)
 	mux.HandleFunc("PUT /v1/services/{service}/runs/{id}", h.handleSaveRun)
+	mux.HandleFunc("GET /v1/services/{service}/changes", h.handleChanges)
+	mux.HandleFunc("PUT /v1/services/{service}/changes", h.handleSaveChanges)
 	mux.HandleFunc("GET /apps/{service}/runs", handleRunsPage)
 	mux.HandleFunc("GET /style.css", handleStyle)
 	mux.HandleFunc("GET /apps/{service}", handleDashboard)

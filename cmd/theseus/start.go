@@ -120,6 +120,13 @@ func start(ctx context.Context, out io.Writer, client *api.Client) error {
 	if err != nil {
 		return err
 	}
+	if p.cfg.Ship.Check != "" { // without GitHub there's nothing to watch
+		secret, err := key.Load() // it may have been created a moment ago
+		if err != nil {
+			return err
+		}
+		go p.watchGitHub(ctx, api.NewClient(hubURL, secret), service)
+	}
 	if err := router.Run(); err != nil && ctx.Err() == nil {
 		return fmt.Errorf("the router stopped: %w", err)
 	}

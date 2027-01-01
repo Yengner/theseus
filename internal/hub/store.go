@@ -79,6 +79,13 @@ CREATE TABLE IF NOT EXISTS runs (
 	updated_at INTEGER NOT NULL, -- seconds since 1970
 	PRIMARY KEY (service, id)
 );
+
+-- What GitHub last said about each app's pull requests.
+CREATE TABLE IF NOT EXISTS changes (
+	service    TEXT PRIMARY KEY,
+	body       TEXT NOT NULL,
+	updated_at INTEGER NOT NULL -- seconds since 1970
+);
 `
 
 // Open opens the hub's database file, creating it if needed

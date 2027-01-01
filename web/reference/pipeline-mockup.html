@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gametime pipeline · Theseus</title>
+<style>
+/* Same colors, sizes and spacing as web/src/styles.css. Only what's under "Pipeline" is new. */
+:root {
+  color-scheme: light dark;
+  --bg:#f6f7f8; --panel:#fff; --raise:#f0f1f3; --line:#e1e4e8; --ink:#171a1f; --soft:#5d6673;
+  --new:#2563c9; --old:#9a6200; --canary:#a2329a; --ok:#1c7c4a; --bad:#c4302b; --bad-bg:#fdf0ef; --old-bg:#fbf4e6;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg:#101214; --panel:#16191d; --raise:#1e2227; --line:#282d34; --ink:#e4e7eb; --soft:#8d97a5;
+  --new:#6ea4f5; --old:#d8a444; --canary:#dd8ad4; --ok:#57b984; --bad:#f0766f; --bad-bg:#2a1a1b; --old-bg:#272014;
+} }
+* { box-sizing:border-box; margin:0; }
+body { background:var(--bg); color:var(--ink); font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; }
+.mono { font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace; font-size:12px; }
+.soft { color:var(--soft); } .bad { color:var(--bad); }
+.num { font-variant-numeric:tabular-nums; text-align:right; white-space:nowrap; }
+.unseen { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+:focus-visible { outline:2px solid var(--new); outline-offset:1px; }
+ol, ul { list-style:none; padding:0; }
+a { color:inherit; }
+.top { display:flex; align-items:center; gap:20px; height:46px; padding:0 20px; background:var(--panel); border-bottom:1px solid var(--line); }
+.top h1 { font-size:14px; } .top nav { display:flex; gap:16px; height:100%; }
+.top nav a { display:flex; align-items:center; color:var(--soft); text-decoration:none; border:solid transparent; border-width:2px 0; }
+.top nav a[aria-current] { color:var(--ink); border-bottom-color:var(--ink); }
+.top .right { margin-left:auto; color:var(--soft); white-space:nowrap; }
+.dot { display:inline-block; width:7px; height:7px; margin-right:6px; border-radius:50%; background:var(--ok); vertical-align:1px; }
+main { max-width:1320px; margin:0 auto; padding:16px 20px; }
+.panel { min-width:0; background:var(--panel); border:1px solid var(--line); border-radius:6px; }
+.panel h2 { display:flex; align-items:center; gap:10px; min-height:40px; padding:0 14px; border-bottom:1px solid var(--line); font-size:13px; font-weight:600; }
+.panel h2 .soft { font-weight:400; }
+.mark { color:var(--soft); }
+.mark.passed { color:var(--ok); } .mark.failed { color:var(--bad); } .mark.running { color:var(--new); }
+
+/* ---- Pipeline ---- */
+.pipeline { display:grid; grid-template-columns:320px minmax(0,1fr); gap:16px; align-items:start; }
+.stack { display:grid; gap:16px; min-width:0; }
+
+/* The list. Each change has a small track: one piece for DEV, UAT and PROD. */
+.change-list li + li { border-top:1px solid var(--line); }
+.change-list a { display:grid; grid-template-columns:minmax(0,1fr); gap:4px; padding:9px 14px 10px 11px; border-left:3px solid transparent; text-decoration:none; }
+.change-list a:hover { background:var(--raise); }
+.change-list a[aria-current] { background:var(--raise); border-left-color:var(--ink); }
+.change-list .row { display:flex; gap:10px; justify-content:space-between; }
+.name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.mini { display:grid; grid-template-columns:repeat(3,1fr); gap:3px; }
+.mini i { height:4px; border-radius:1px; background:var(--line); }
+.mini .passed { background:var(--ok); } .mini .failed { background:var(--bad); }
+.mini .running { background:var(--new); } .mini .canary { background:var(--canary); }
+.mini .skipped { background:none; border-top:1px dashed var(--soft); height:0; align-self:center; }
+
+.head { padding:14px 16px 0; }
+.head h2 { min-height:0; padding:0; border:0; font-size:17px; line-height:1.3; overflow-wrap:anywhere; }
+.head p { margin-top:3px; display:flex; flex-wrap:wrap; gap:2px 14px; color:var(--soft); }
+
+/* The track: three environments, and a gate between each pair. */
+.track { display:grid; grid-template-columns:minmax(0,1fr) 92px minmax(0,1.12fr) 92px minmax(0,1fr); padding:16px; }
+.env { min-width:0; border:1px solid var(--line); border-top:3px solid var(--c); border-radius:6px; }
+.env > header { display:flex; align-items:baseline; gap:8px; padding:9px 12px 8px; }
+.env h3 { font-size:15px; letter-spacing:.01em; }
+.env .word { color:var(--c); font-weight:600; }
+.env time { margin-left:auto; }
+.env .note { padding:0 12px 12px; color:var(--soft); }
+.passed.env { --c:var(--ok); } .failed.env { --c:var(--bad); } .running.env { --c:var(--new); } .canary.env { --c:var(--canary); }
+.waiting.env, .skipped.env { --c:var(--soft); border-top-color:var(--line); }
+.skipped.env { border-style:dashed; border-top-width:1px; }
+
+.job { border-top:1px solid var(--line); padding:7px 0; }
+.job > div, .job li { display:grid; grid-template-columns:14px minmax(0,1fr) auto; gap:7px; padding:3px 12px; }
+.job > div { font-weight:600; } .job > div .num { font-weight:400; }
+.job li { color:var(--soft); } .job li.failed { color:var(--ink); background:var(--bad-bg); box-shadow:inset 3px 0 var(--bad); }
+.job li.running { color:var(--ink); }
+
+/* A gate sits on the line between two environments. Shut means nothing gets through. */
+.gate { position:relative; display:flex; flex-direction:column; align-items:center; padding-top:10px; text-align:center; }
+.gate::before { content:""; position:absolute; top:22px; left:0; right:0; border-top:2px solid var(--line); }
+.gate.open::before { border-color:var(--ok); }
+.gate.skip::before { border-top-style:dashed; border-color:var(--soft); }
+.lock { position:relative; display:grid; place-items:center; width:26px; height:26px; background:var(--panel); border:2px solid var(--soft); transform:rotate(45deg); border-radius:4px; color:var(--soft); }
+.lock span { transform:rotate(-45deg); font-size:12px; line-height:1; font-weight:700; }
+.gate.open .lock { border-color:var(--ok); color:var(--ok); }
+.gate.shut .lock { border-color:var(--bad); color:var(--bad); }
+.gate.you .lock { border-color:var(--ink); background:var(--ink); color:var(--panel); }
+.gate b { margin-top:10px; padding:0 6px; } .gate small { padding:0 6px; font-size:12px; color:var(--soft); }
+
+/* Canary: how many people have it */
+.shares { display:grid; grid-template-columns:repeat(4,1fr); gap:4px; padding:4px 12px 12px; }
+.shares li { padding-top:5px; border-top:4px solid var(--line); color:var(--soft); font-variant-numeric:tabular-nums; }
+.shares .done { border-color:var(--ok); } .shares .now { border-color:var(--canary); color:var(--ink); font-weight:600; }
+
+.why li { display:grid; grid-template-columns:76px minmax(0,1fr) minmax(0,1fr); gap:12px; padding:7px 16px; }
+.why li + li { border-top:1px solid var(--line); }
+.why .lane { font-weight:600; } .why .mono { overflow-wrap:anywhere; }
+.alert { padding:10px 14px; border:1px solid var(--line); border-left:3px solid var(--c,var(--bad)); border-radius:6px; background:var(--bad-bg); margin:14px 16px 0; }
+.alert.back { --c:var(--old); background:var(--old-bg); }
+
+@media (max-width:1100px) {
+  .track { grid-template-columns:minmax(0,1fr); }
+  .gate { flex-direction:row; gap:12px; padding:8px 0 8px 14px; text-align:left; }
+  .gate::before { top:0; bottom:0; left:26px; right:auto; border-top:0; border-left:2px solid var(--line); }
+  .gate.open::before { border-color:var(--ok); } .gate.skip::before { border-left-style:dashed; }
+  .gate b { margin:0; padding:0 0 0 4px; } .gate small { padding:0; }
+}
+@media (max-width:860px) { .pipeline { grid-template-columns:minmax(0,1fr); } .change-list { max-height:248px; overflow:auto; } }
+@media (max-width:640px) {
+  main { padding:10px; } .top { padding:0 12px; gap:14px; } .pipeline, .stack { gap:10px; }
+  .track { padding:12px; } .head { padding:12px 12px 0; }
+  .why li { grid-template-columns:70px minmax(0,1fr); } .why .mono { grid-column:2; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .mark.running { animation:beat 1.6s ease-in-out infinite; } @keyframes beat { 50% { opacity:.35; } }
+}
+</style>
+<header class="top">
+  <h1>gametime</h1>
+  <nav aria-label="Pages"><a href="#">Overview</a><a href="#" aria-current="page">Pipeline</a><a href="#">Runs</a></nav>
+  <span class="right"><i class="dot"></i>GitHub, 8 s ago</span>
+</header>
+<main><div class="pipeline">
+  <section class="panel" aria-labelledby="list"><h2><span id="list">Changes</span> <span class="soft" id="count"></span></h2><ol class="change-list" id="changes"></ol></section>
+  <div class="stack" id="detail"></div>
+</div></main>
+<script>
+const P="passed",F="failed",R="running",W="waiting",S="skipped";
+const mark={passed:"✓",failed:"✕",running:"●",waiting:"○",skipped:"–"};
+const word={passed:"Passed",failed:"Failed",running:"Running",waiting:"Not yet",skipped:"Skipped",canary:"Canary",ready:"Ready to ship",shipped:"Live"};
+const dev=(t="2m 41s")=>({state:P,time:t,jobs:[["check",P,"2m 41s",[["Load the game",P,"9s"],["Lint",P,"6s"],["Build",P,"38s"],["38 tests",P,"1m 12s"]]],["lane",P,"31s",[]],["secrets",P,"8s",[]]]});
+const uat=(s,rows,t)=>({state:s,time:t,jobs:[["uat",s,t,rows]]});
+const start=[["Make the database as it is today",P,"4s"],["Let this change update it",P,"2s"],["Start both versions",P,"2m 06s"]];
+const ship=(upto,last)=>["Ask GitHub","Build","Start the new copy","Check each feature","Canary","Switch visitors"].map((n,i)=>[n,i<upto?P:i===upto?last:W,["2s","48s","3s","1s","1m 04s","2s"][i]]);
+const list=[
+ {n:18,title:"Rename description to details",branch:"rename-column",lane:"careful",ago:"now",dev:dev(),uat:uat(F,[...start,["Does this version work?",P,"1s"],["Can we still go back to the last one?",F,"1s"],["Can it take a crowd?",S,""]],"2m 14s"),gate:["shut","✕","Merge","UAT is red"],prod:{state:W,note:"Nothing ships until this is merged."},
+  alert:"The last version breaks on this change's database. If this shipped, a rollback wouldn't work.",why:[["careful","listed as careful","worker/schema.sql"],["standard","used by games, home, scoring","src/lib/db.ts"],["standard","in no feature, so it could affect all of them","worker/store.go"],["no-ship","doesn't run","tests/pages.test.ts"]]},
+ {n:17,title:"Add a page for each team",branch:"team-page",lane:"standard",ago:"4m",dev:dev(),uat:uat(R,[...start.slice(0,2),["Start both versions",R,"52s"],["Does this version work?",W,""],["Can we still go back to the last one?",W,""]],"1m 02s"),gate:["","○","Merge","waiting for UAT"],prod:{state:W,note:"Nothing ships until this is merged."},why:[["standard","adds /teams/[id]","src/app/teams/[id]/page.tsx"],["standard","only adds a feature","theseus.yaml"]]},
+ {n:16,title:"Save pages for 10 seconds and add /healthz",branch:"saved-pages",lane:"careful",ago:"21m",dev:dev(),uat:uat(P,[...start,["Does this version work?",P,"1s"],["Can we still go back to the last one?",P,"1s"],["Can it take a crowd?",P,"32s"]],"2m 46s"),gate:["open","✓","Merged","15:55"],prod:{state:"canary",time:"1m 38s",share:25,steps:ship(4,R)},why:[["careful","Lane: careful, because it changes what three tests check",""],["standard","adds /healthz","src/app/healthz/route.ts"],["standard","changes several features: games, home, scoring",""]]},
+ {n:14,title:"Bigger scoreboard on the scoring page",branch:"scoreboard",lane:"quick",ago:"2h",dev:dev(),uat:{state:S,note:"Quick changes touch one feature, so they skip UAT."},gate:["open","✓","Merged","14:02"],prod:{state:"shipped",time:"2m 02s",steps:ship(6,P)},back:"scoring went back to the last version at 14:09. 24 of 24 visits failed.",why:[["quick","only scoring","src/app/games/[id]/scoring/page.tsx"]]},
+ {n:12,title:"Explain how to run GameTime",branch:"readme",lane:"no-ship",ago:"3h",dev:dev(),uat:{state:S,note:"Nothing that runs changed."},gate:["open","✓","Merged","13:20"],prod:{state:S,note:"Nothing to ship."},why:[["no-ship","doesn't run","README.md"]]},
+];
+const esc=s=>String(s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+const css=s=>s==="shipped"?P:s==="ready"?W:s;
+const steps=l=>"<ul>"+l.map(([n,s,t])=>`<li class="${s}"><span class="mark ${s}" aria-hidden="true">${mark[s]}</span><span>${esc(n)}<span class="unseen">, ${word[s]}</span></span><span class="num">${s===W?"":t}</span></li>`).join("")+"</ul>";
+const env=(name,e)=>`<section class="env ${css(e.state)}"><header><h3>${name}</h3><span class="word">${word[e.state]}</span>${e.time?`<time class="soft num">${e.time}</time>`:""}</header>${e.note?`<p class="note">${e.note}</p>`:""}${e.share?`<ol class="shares" aria-label="Visitors on the canary">${[5,25,50,100].map(n=>`<li class="${n<e.share?"done":n===e.share?"now":""}">${n}%</li>`).join("")}</ol>`:""}${(e.jobs||[]).map(([n,s,t,l],_,all)=>`<div class="job">${all.length===1&&l.length?"":`<div><span class="mark ${s}" aria-hidden="true">${mark[s]}</span><span>${n}<span class="unseen">, ${word[s]}</span></span><span class="soft num">${t}</span></div>`}${l.length?steps(l):""}</div>`).join("")}${e.steps?`<div class="job">${steps(e.steps)}</div>`:""}</section>`;
+const gate=([c,m,t,s])=>`<div class="gate ${c}"><div class="lock" aria-hidden="true"><span>${m}</span></div><b>${t}</b><small>${s}</small></div>`;
+let at=Number(location.hash.slice(1))||18;
+function draw(){
+  count.textContent=list.length;
+  changes.innerHTML=list.map(c=>`<li><a href="#${c.n}" ${c.n===at?'aria-current="true"':""}><span class="row"><span class="name" title="${esc(c.title)}">${esc(c.title)}</span><span class="soft num">${c.ago}</span></span><span class="mini" role="img" aria-label="DEV ${word[c.dev.state]}, UAT ${word[c.uat.state]}, PROD ${word[c.prod.state]}"><i class="${c.dev.state}"></i><i class="${c.uat.state}"></i><i class="${css(c.prod.state)}"></i></span><span class="row soft"><span>#${c.n}, ${c.lane}</span></span></a></li>`).join("");
+  const c=list.find(c=>c.n===at)||list[0], skips=c.uat.state===S;
+  detail.innerHTML=`<section class="panel"><div class="head"><h2>${esc(c.title)}</h2><p><a href="#${c.n}">#${c.n} on GitHub</a><span class="mono">${c.branch}</span><span>Yengner</span></p></div>
+  ${c.alert?`<p class="alert">${c.alert}</p>`:""}${c.back?`<p class="alert back">${c.back}</p>`:""}
+  <div class="track">${env("DEV",c.dev)}${gate([skips?"skip":"open",skips?"–":"✓",c.lane[0].toUpperCase()+c.lane.slice(1),skips?"skips UAT":"needs UAT"])}${env("UAT",c.uat)}${gate(c.gate)}${env("PROD",c.prod)}</div></section>
+  <section class="panel" aria-labelledby="why"><h2 id="why">Why ${c.lane}</h2><ul class="why">${c.why.map(([l,w,f])=>`<li><span class="lane">${l}</span><span>${esc(w)}</span><span class="mono soft">${esc(f)}</span></li>`).join("")}</ul></section>`;
+}
+addEventListener("hashchange",()=>{at=Number(location.hash.slice(1));draw();});draw();
+</script>
