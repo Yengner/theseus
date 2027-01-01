@@ -60,6 +60,50 @@ export interface Run {
   switched: SwitchEvent[];
 }
 
+export interface JobStep {
+  name: string;
+  status: string; // waiting, running, passed, failed, skipped or stopped
+  started: string;
+  finished: string;
+}
+
+/** Job is one check that GitHub ran. */
+export interface Job extends JobStep {
+  stage: string; // "dev" or "uat"
+  url: string;
+  steps: JobStep[];
+}
+
+/** Change is one pull request, and how far it got on GitHub. */
+export interface Change {
+  number: number;
+  title: string;
+  branch: string;
+  author: string;
+  url: string;
+  commit: string;
+  merged?: string; // the commit it became on main
+  merged_at: string;
+  open: boolean;
+  updated: string;
+  lane?: string; // missing until GitHub picks one, and on older pull requests
+  why: string[];
+  jobs: Job[];
+}
+
+export interface Changes {
+  changes: Change[];
+  problem?: string; // why the list may be out of date
+  seconds_ago: number; // since Theseus last asked GitHub, even if GitHub didn't answer
+}
+
+/** PipelineData is everything the Pipeline page needs, asked at one moment so the parts agree. */
+export interface PipelineData {
+  github: Changes;
+  runs?: Run[]; // missing when the hub couldn't say
+  overview?: Overview; // the same, or no router has reported
+}
+
 /** NotFound means the hub answered, and has nothing for this app. */
 export class NotFound extends Error {}
 
@@ -100,4 +144,21 @@ export async function getRuns(app: string, signal: AbortSignal): Promise<Run[]> 
 export async function getRun(app: string, id: string, signal: AbortSignal): Promise<Run> {
   const run = (await get(`${service(app)}/runs/${encodeURIComponent(id)}`, signal)) as Run;
   return { ...run, steps: run.steps ?? [], switched: run.switched ?? [] };
+}
+
+export async function getChanges(app: string, signal: AbortSignal): Promise<Changes> {
+  const c = (await get(`${service(app)}/changes`, signal)) as Changes;
+  return {
+    ...c,
+    changes: (c.changes ?? []).map((x) => ({ ...x, why: x.why ?? [], jobs: (x.jobs ?? []).map((j) => ({ ...j, steps: j.steps ?? [] })) })),
+  };
+}
+
+export async function getPipeline(app: string, signal: AbortSignal): Promise<PipelineData> {
+  const [github, runs, overview] = await Promise.all([
+    getChanges(app, signal),
+    getRuns(app, signal).catch(() => undefined),
+    getOverview(app, signal).catch(() => undefined),
+  ]);
+  return { github, runs, overview };
 }

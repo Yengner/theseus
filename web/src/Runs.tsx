@@ -9,11 +9,11 @@ import { duration, hubTime, stamp } from "./time.ts";
 import { usePoll } from "./usePoll.ts";
 
 // A run's link is /apps/:app/runs#id, so the hub only has to serve one page.
-const watchHash = (changed: () => void) => {
+export const watchHash = (changed: () => void) => {
   addEventListener("hashchange", changed);
   return () => removeEventListener("hashchange", changed);
 };
-const readHash = () => location.hash.slice(1);
+export const readHash = () => location.hash.slice(1);
 
 export function Runs({ app }: { app: string }) {
   const list = usePoll(getRuns, app, runsWait);

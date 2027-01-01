@@ -2,7 +2,7 @@
 // so none of it can reach the build. Every other app goes to the real hub.
 
 import type { Plugin } from "vite";
-import type { Canary, Feature, Overview, Run, SwitchEvent } from "../src/api.ts";
+import type { Canary, Change, Changes, Feature, Job, JobStep, Overview, Run, SwitchEvent } from "../src/api.ts";
 
 const utc = (ago: number) => new Date(Date.now() - ago * 1000).toISOString().slice(0, 19).replace("T", " ");
 
@@ -109,7 +109,192 @@ function canaryLoop(): { overview: Overview; runs: Run[] } {
   return { overview: o, runs: list.map((r) => ({ ...r, id: `loop-${r.commit}` })) };
 }
 
+// ---- Pipeline ----
+
+const unset = "0001-01-01T00:00:00Z";
+const iso = (ago: number) => new Date(Date.now() - ago * 1000).toISOString();
+const sha = (start: string) => (start + "0123456789abcdef0123456789abcdef0123456789").slice(0, 40);
+
+type Part = [name: string, status: string, seconds: number];
+
+/** job started ago seconds ago and took so many seconds, or is still going. */
+function job(name: string, stage: string, status: string, ago: number, seconds: number, parts: Part[] = []): Job {
+  const times = (status: string, ago: number, seconds: number) =>
+    status === "waiting" ? { started: unset, finished: unset } : { started: iso(ago), finished: status === "running" ? unset : iso(ago - seconds) };
+  let left = ago;
+  const steps = parts.map(([name, status, seconds]): JobStep => {
+    const step = { name, status, ...times(status, status === "running" ? seconds : left, seconds) };
+    left -= seconds;
+    return step;
+  });
+  return { name, stage, status, ...times(status, ago, seconds), url: `https://github.com/Yengner/gametime/actions/runs/1/job/${name}`, steps };
+}
+
+const devJobs = (ago: number): Job[] => [
+  job("check", "dev", "passed", ago, 161, [["Load the game", "passed", 9], ["Lint", "passed", 6], ["Build", "passed", 38], ["38 tests", "passed", 72]]),
+  job("lane", "dev", "passed", ago, 31),
+  job("secrets", "dev", "passed", ago, 8),
+];
+const uatNames = ["Make the database as it is today", "Let this change update it", "Start both versions", "Does this version work?", "Can we still go back to the last one?", "Can it take a crowd?"];
+const uatTakes = [4, 2, 126, 1, 1, 32];
+const uatPassed = (ago: number) => job("uat", "uat", "passed", ago, 166, uatNames.map((name, i): Part => [name, "passed", uatTakes[i]!]));
+const uatSkipped = (ago: number) => job("uat", "uat", "skipped", ago, 0);
+/** uatRunning is at its third step, which began so many seconds ago. */
+const uatRunning = (seconds: number) =>
+  job("uat", "uat", "running", seconds + 10, 0, uatNames.slice(0, 5).map((name, i): Part => [name, i < 2 ? "passed" : i === 2 ? "running" : "waiting", i === 2 ? seconds : i < 2 ? uatTakes[i]! : 0]));
+
+const change = (number: number, title: string, branch: string, lane: string | undefined, ago: number, more: Partial<Change> = {}): Change => ({
+  number, title, branch, author: "Yengner", url: `https://github.com/Yengner/gametime/pull/${number}`, commit: sha(`b${number}`),
+  merged_at: unset, open: true, updated: iso(ago), lane, why: [], jobs: [...devJobs(ago + 400), uatPassed(ago + 220)], ...more,
+});
+const mergedAs = (start: string, ago: number): Partial<Change> => ({ merged: sha(start), merged_at: iso(ago), open: false });
+const shipSteps: [string, number][] = [["Ask GitHub", 2], ["Build", 48], ["Start the new copy", 3], ["Check each feature", 1], ["Canary", 64], ["Switch visitors", 2]];
+
+interface Pipeline {
+  changes: Changes;
+  overview: Overview;
+  runs: Run[];
+}
+
+function mockup(): Pipeline {
+  const scoring = pin("scoring", undefined, 6780);
+  const overviewNow = overview(three(), { pins: [scoring] });
+  overviewNow.router.running = { new: { commit: "c14c14c14c14", port: 3005 }, old: { commit: "a458f5000157", port: 3002 } };
+  const live = run("c14c14c14c14", "Bigger scoreboard on the scoring page (#14)", "shipped", 7190, shipSteps);
+  live.switched = [scoring];
+  return {
+    overview: inCanary(overviewNow, { commit: "c16c16c16c16" }),
+    runs: [run("c16c16c16c16", "Save pages for 10 seconds and add /healthz (#16)", "running", 98, [...shipSteps.slice(0, 4), ["Canary", 44]], "running"), live],
+    changes: {
+      seconds_ago: 8,
+      changes: [
+        change(18, "Rename description to details", "rename-column", "careful", 20, {
+          jobs: [...devJobs(340), job("uat", "uat", "failed", 160, 134, uatNames.map((name, i): Part => [name, i < 4 ? "passed" : i === 4 ? "failed" : "skipped", i < 5 ? uatTakes[i]! : 0]))],
+          why: ["careful   listed as careful  worker/schema.sql", "standard  used by games, home, scoring  src/lib/db.ts", "standard  in no feature, so it could affect all of them  worker/store.go", "no-ship   doesn't run  tests/pages.test.ts"],
+        }),
+        change(17, "Add a page for each team", "team-page", "standard", 250, {
+          jobs: [...devJobs(240), uatRunning(52)],
+          why: ["standard  adds /teams/[id]  src/app/teams/[id]/page.tsx", "standard  only adds a feature  theseus.yaml"],
+        }),
+        change(16, "Save pages for 10 seconds and add /healthz", "saved-pages", "careful", 1290, {
+          ...mergedAs("c16c16c16c16", 1290),
+          why: ["careful   Lane: careful, because it changes what three tests check", "standard  adds /healthz  src/app/healthz/route.ts", "standard  changes several features: games, home, scoring"],
+        }),
+        change(14, "Bigger scoreboard on the scoring page", "scoreboard", "quick", 7200, {
+          ...mergedAs("c14c14c14c14", 7200), jobs: [...devJobs(7600), uatSkipped(7430)], why: ["quick     only scoring  src/app/games/[id]/scoring/page.tsx"],
+        }),
+        change(12, "Explain how to run GameTime", "readme", "no-ship", 10900, {
+          ...mergedAs("c12c12c12c12", 10900), jobs: [...devJobs(11300), uatSkipped(11130)], why: ["no-ship   doesn't run  README.md"],
+        }),
+      ],
+    },
+  };
+}
+
+/** ready has the three that are nearly there: one to merge, one to ship, and one that went with a newer one. */
+function readyOnes(): Pipeline {
+  const o = calm();
+  o.router.running.new.commit = "c19c19c19c19";
+  return {
+    overview: o,
+    runs: [run("c19c19c19c19", "Show who is serving (#19)", "shipped", 3000, shipSteps)],
+    changes: {
+      seconds_ago: 3,
+      changes: [
+        change(21, "Show the last five plays", "last-plays", "standard", 300, { ...mergedAs("c21c21c21c21", 300), why: ["standard  used by games, scoring  src/lib/plays.ts"] }),
+        change(22, "Keep the score when the network drops", "offline-score", "careful", 700, { why: ["careful   listed as careful  src/lib/db.ts"] }),
+        change(19, "Show who is serving", "serving", "quick", 3100, { ...mergedAs("c19c19c19c19", 3100), jobs: [...devJobs(3500), uatSkipped(3330)], why: ["quick     only scoring  src/app/games/[id]/scoring/serve.tsx"] }),
+        change(18, "Round the team logos", "logos", "quick", 3600, { ...mergedAs("c18c18c18c18", 3600), jobs: [...devJobs(4000), uatSkipped(3830)], why: ["quick     only games  src/app/games/logo.tsx"] }),
+      ],
+    },
+  };
+}
+
+/** longOnes has 15 changes with every ending, long names, and pull requests from before lanes. */
+function longOnes(): Pipeline {
+  const path = "src/app/organizations/[organization]/settings/notification-preferences/customer-notification-preferences-and-delivery-schedule.server.tsx";
+  const o = calm();
+  o.router.running.new.commit = "e03e03e03e03";
+  const long = (i: number): Change => {
+    const number = 140 - i;
+    const ago = 30 + i * 9000;
+    const word = "organizationmembershipinvitations".repeat(3);
+    if (i === 0) {
+      return change(number, longTitle, `yengner/${word}`, "careful", ago, {
+        jobs: [job("check-everything-on-the-oldest-and-newest-supported-versions", "dev", "failed", 300, 200, [["Load the game", "passed", 9], [`Test ${path}`, "failed", 72], ["Build", "skipped", 0]]), job("lane", "dev", "passed", 300, 31), uatSkipped(90)],
+        why: [`careful   Lane: careful, because ${longTitle}`, ...Array.from({ length: 12 }, (_, n) => `standard  used by ${longNames.slice(n, n + 9).join(", ")}  ${path}`)],
+      });
+    }
+    if (i === 1) return change(number, "Bump the npm_and_yarn group across 2 directories with 14 updates", "dependabot/npm_and_yarn/npm_and_yarn-4f1c0d0a7e", undefined, ago, { author: "dependabot[bot]", jobs: devJobs(ago + 400).slice(0, 1) });
+    if (i === 2) return change(number, word, "one-word", undefined, ago, { jobs: [] });
+    if (i === 3) return change(number, `${longTitle} (again)`, "again", "standard", ago, { ...mergedAs("e03e03e03e03", ago), why: [`standard  in no feature, so it could affect all of them  ${path}`] });
+    if (i === 4) return change(number, "Try another stats provider", "other-stats", "standard", ago, { open: false });
+    if (i === 5) return change(number, "Stop the checks halfway", "halfway", "standard", ago, { jobs: [...devJobs(ago + 400), job("uat", "uat", "stopped", ago + 200, 30, [["Start both versions", "stopped", 30]])] });
+    return change(number, i % 3 ? `Change number ${number}` : longTitle, `change-${number}`, i % 2 ? "quick" : undefined, ago, mergedAs(`e0${i.toString(16)}e0${i.toString(16)}e0${i.toString(16)}e0${i.toString(16)}`, ago));
+  };
+  return { overview: o, runs: [run("e03e03e03e03", longTitle, "shipped", 26000, allSteps)], changes: { seconds_ago: 21, changes: Array.from({ length: 15 }, (_, i) => long(i)) } };
+}
+
+/**
+ * pipelineLoop takes one change from DEV to live, about 3 seconds for each part, and starts again.
+ * Another change is always in UAT. Without it, nothing runs while the first one waits for a person,
+ * and then the page only asks every 10 seconds.
+ */
+function pipelineLoop(): Pipeline {
+  const each = 3;
+  const names = ["dev", "uat", "merge", "ship", "Build", "Check each feature", "5", "25", "50", "Switch visitors", "live", "live"];
+  const seconds = (Date.now() - loopStart) / 1000;
+  const round = Math.floor(seconds / (names.length * each));
+  const t = seconds - round * names.length * each;
+  const now = names[Math.floor(t / each)]!;
+  const since = (name: string) => t - names.indexOf(name) * each; // seconds since that part began
+  const commitOf = (n: number) => (0xd20d20d20d20 + n * 0x1234567891).toString(16).slice(-12);
+
+  const jobs = [job("check", "dev", now === "dev" ? "running" : "passed", t, each, [["Lint", "passed", 1], now === "dev" ? ["Build", "running", Math.max(0, t - 1)] : ["Build", "passed", 2]])];
+  if (now === "dev") jobs.push(job("uat", "uat", "waiting", 0, 0));
+  else if (now === "uat") jobs.push(job("uat", "uat", "running", since("uat"), 0, [["Start both versions", "passed", 1], ["Does this version work?", "running", Math.max(0, since("uat") - 1)], ["Can we still go back to the last one?", "waiting", 0]]));
+  else jobs.push(job("uat", "uat", "passed", since("uat"), each, [["Start both versions", "passed", 1], ["Does this version work?", "passed", 1], ["Can we still go back to the last one?", "passed", 1]]));
+
+  const merged = since("ship") >= 0;
+  const live = now === "live";
+  const o = overview(three(), { history: [] });
+  o.router.running = { new: { commit: commitOf(live ? round : round - 1), port: 3005 }, old: { commit: commitOf(live ? round - 1 : round - 2), port: 3002 } };
+  const runs: Run[] = [];
+  if (since("Build") >= 0) {
+    const takes: [string, number][] = [["Build", each], ["Check each feature", each], ["Canary", each * 3], ["Switch visitors", each]];
+    const age = since("Build");
+    let from = 0;
+    const begun = takes.filter(([, s]) => (from += s) - s <= age);
+    const r = run(commitOf(round), "Show the last five plays (#20)", live ? "shipped" : "running", age, begun, live ? "passed" : "running");
+    runs.push({ ...r, id: `loop-${r.commit}` });
+  }
+  const out = /^\d+$/.test(now) ? inCanary(o, { commit: commitOf(round), share: Number(now) }) : o;
+  return {
+    overview: out, runs,
+    changes: {
+      seconds_ago: 1,
+      changes: [
+        change(20, "Show the last five plays", "last-plays", "standard", 0, { jobs, why: ["standard  used by games, scoring  src/lib/plays.ts"], ...(merged ? mergedAs(commitOf(round), since("ship")) : {}) }),
+        change(17, "Add a page for each team", "team-page", "standard", 250, { jobs: [...devJobs(seconds + 240), uatRunning(Math.round(seconds + 52))], why: ["standard  adds /teams/[id]  src/app/teams/[id]/page.tsx"] }),
+      ],
+    },
+  };
+}
+
+const pipelines: Record<string, () => Pipeline> = {
+  "demo-pipeline": mockup,
+  "demo-pipeline-ready": readyOnes,
+  "demo-pipeline-stale": () => {
+    const p = mockup();
+    return { ...p, changes: { ...p.changes, problem: "Couldn't ask GitHub. Try: gh auth status" } };
+  },
+  "demo-pipeline-long": longOnes,
+  "demo-loop-pipeline": pipelineLoop,
+};
+
 const apps: Record<string, () => Overview | null> = {
+  ...Object.fromEntries(Object.entries(pipelines).map(([name, make]) => [name, () => make().overview])),
+  "demo-pipeline-empty": () => calm(),
   "demo-calm": calm,
   "demo-moving": () => overview(with_(three(), "scoring", { errors: 24, switching: true }), { history: yesterday }),
   "demo-old": scoringOnOld,
@@ -228,6 +413,7 @@ function manyRuns(): Run[] {
 }
 
 function runs(app: string): Run[] {
+  if (pipelines[app]) return pipelines[app]().runs;
   if (app === "demo-runs") return manyRuns();
   if (app === "demo-loop-canary") return canaryLoop().runs;
   if (app === "demo-quiet" || app === "demo-empty") return [];
@@ -269,10 +455,10 @@ export function demoApps(): Plugin {
         if (url === "/demo") {
           res.setHeader("Content-Type", "text/html; charset=utf-8");
           const names = [...Object.keys(apps), "demo-hub-down", "demo-hub-drops"];
-          res.end(`<h1>Test data</h1><ul>${names.map((n) => `<li><a href="/apps/${n}">${n}</a></li>`).join("")}</ul>`);
+          res.end(`<h1>Test data</h1><ul>${names.map((n) => `<li><a href="/apps/${n}${n.includes("pipeline") ? "/pipeline" : ""}">${n}</a></li>`).join("")}</ul>`);
           return;
         }
-        const [, app, what, id] = /^\/v1\/services\/(demo-[a-z-]+)\/(overview|runs)(?:\/([^/]+))?$/.exec(url) ?? [];
+        const [, app, what, id] = /^\/v1\/services\/(demo-[a-z-]+)\/(overview|runs|changes)(?:\/([^/]+))?$/.exec(url) ?? [];
         if (!app) return next();
 
         const reply = (status: number, body: string) => {
@@ -286,7 +472,7 @@ export function demoApps(): Plugin {
           const now = Date.now();
           if (now - lastAsk > 15000) firstAsk = now;
           lastAsk = now;
-          return now - firstAsk < 5000 ? reply(200, JSON.stringify(what === "runs" ? [] : calm())) : reply(500, "");
+          return now - firstAsk < 5000 ? reply(200, JSON.stringify(what === "runs" ? [] : what === "changes" ? mockup().changes : calm())) : reply(500, "");
         }
         if (id) {
           const one = runs(app).find((r) => r.id === decodeURIComponent(id));
@@ -294,6 +480,10 @@ export function demoApps(): Plugin {
           return one ? reply(200, JSON.stringify({ ...withOutput(one), switched: undefined })) : reply(404, "no such run");
         }
         if (what === "runs") return reply(200, JSON.stringify(runs(app).map((r) => ({ ...r, steps: r.steps.map((s) => ({ ...s, output: undefined })) }))));
+        if (what === "changes") {
+          const p = pipelines[app]?.();
+          return p ? reply(200, JSON.stringify(p.changes)) : reply(404, "nobody has asked GitHub about this app yet");
+        }
         const o = apps[app]?.();
         return o ? reply(200, JSON.stringify(o)) : reply(404, "no router has connected for this service yet");
       });

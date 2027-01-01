@@ -1,11 +1,12 @@
 import { useEffect, type ReactNode } from "react";
 import { Alerts, Overview } from "./Overview.tsx";
+import { Pipeline } from "./Pipeline.tsx";
 import { Runs } from "./Runs.tsx";
 
-/** App picks the page from the address: /apps/:app or /apps/:app/runs. */
+/** App picks the page from the address: /apps/:app, /apps/:app/pipeline or /apps/:app/runs. */
 export function App() {
   const [, apps, name, page, ...rest] = location.pathname.replace(/\/$/, "").split("/");
-  if (apps !== "apps" || !name || rest.length > 0 || (page !== undefined && page !== "runs")) {
+  if (apps !== "apps" || !name || rest.length > 0 || (page !== undefined && page !== "pipeline" && page !== "runs")) {
     return (
       <main>
         <h1 className="unseen">Theseus</h1>
@@ -14,11 +15,8 @@ export function App() {
     );
   }
   const app = safeDecode(name);
-  return page === "runs" ? (
-    <Runs app={app} />
-  ) : (
-    <Overview app={app} />
-  );
+  if (page === "pipeline") return <Pipeline app={app} />;
+  return page === "runs" ? <Runs app={app} /> : <Overview app={app} />;
 }
 
 function safeDecode(text: string): string {
@@ -30,10 +28,10 @@ function safeDecode(text: string): string {
 }
 
 /** Shell is the bar at the top of every page. */
-export function Shell({ app, page, status, children }: { app: string; page: "overview" | "runs"; status?: ReactNode; children: ReactNode }) {
+export function Shell({ app, page, status, children }: { app: string; page: "overview" | "pipeline" | "runs"; status?: ReactNode; children: ReactNode }) {
   const home = `/apps/${encodeURIComponent(app)}`;
   useEffect(() => {
-    document.title = `${app}${page === "runs" ? " runs" : ""} · Theseus`;
+    document.title = `${app}${page === "overview" ? "" : ` ${page}`} · Theseus`;
   }, [app, page]);
 
   return (
@@ -43,6 +41,9 @@ export function Shell({ app, page, status, children }: { app: string; page: "ove
         <nav aria-label="Pages">
           <a href={home} aria-current={page === "overview" ? "page" : undefined}>
             Overview
+          </a>
+          <a href={`${home}/pipeline`} aria-current={page === "pipeline" ? "page" : undefined}>
+            Pipeline
           </a>
           <a href={`${home}/runs`} aria-current={page === "runs" ? "page" : undefined}>
             Runs
