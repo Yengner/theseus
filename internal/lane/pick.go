@@ -9,8 +9,8 @@ import (
 
 // Pick returns the strictest lane that any changed file asks for, and why.
 // It follows the rules in before, so a change can't loosen the rules it's judged by.
-func Pick(files []string, before, after Version) (Lane, []Reason) {
-	var reasons []Reason
+func Pick(files []string, asked []Reason, before, after Version) (Lane, []Reason) {
+	reasons := slices.Clone(asked)
 	touched := map[string]bool{}
 	for _, file := range files {
 		r := judge(file, before, after)

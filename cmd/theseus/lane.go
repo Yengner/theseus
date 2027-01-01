@@ -22,6 +22,10 @@ func printLane(ctx context.Context, out io.Writer, base string) error {
 	if err != nil {
 		return err
 	}
+	messages, err := gitrepo.Messages(ctx, root, base, "HEAD")
+	if err != nil {
+		return err
+	}
 	before, err := versionAt(ctx, root, base)
 	if err != nil {
 		return err
@@ -30,7 +34,7 @@ func printLane(ctx context.Context, out io.Writer, base string) error {
 	if err != nil {
 		return err
 	}
-	picked, reasons := lane.Pick(files, before, after)
+	picked, reasons := lane.Pick(files, lane.Asked(messages), before, after)
 	fmt.Fprintln(out, picked)
 	for _, r := range reasons {
 		fmt.Fprintln(out, r)

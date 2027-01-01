@@ -29,6 +29,7 @@ func TestLaneReadsTheLastCommit(t *testing.T) {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
 	}
+	message := "change"
 	commit := func(files map[string]string) {
 		t.Helper()
 		for name, text := range files {
@@ -41,7 +42,7 @@ func TestLaneReadsTheLastCommit(t *testing.T) {
 			}
 		}
 		git("add", "-A")
-		git("commit", "-qm", "change")
+		git("commit", "-qm", message)
 	}
 	git("init", "-q")
 	commit(map[string]string{
@@ -67,5 +68,15 @@ func TestLaneReadsTheLastCommit(t *testing.T) {
 		if got, _, _ := strings.Cut(out.String(), "\n"); got != tt.want {
 			t.Errorf("got %s, want %s:\n%s", got, tt.want, &out)
 		}
+	}
+	git("reset", "-q", "--hard", "start")
+	message = "Tidy home\n\nLane: careful, because it deletes data"
+	commit(map[string]string{"app/page.tsx": "delete"})
+	var out bytes.Buffer
+	if err := run([]string{"lane", "start"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(out.String(), "careful\n") {
+		t.Errorf("the commit asked for careful, but got:\n%s", &out)
 	}
 }

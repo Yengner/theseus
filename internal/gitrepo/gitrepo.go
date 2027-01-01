@@ -94,6 +94,15 @@ func Changed(ctx context.Context, dir, base, ref string) ([]string, error) {
 	return strings.FieldsFunc(string(out), func(r rune) bool { return r == 0 }), nil
 }
 
+// Messages returns the commit messages that ref has and base doesn't.
+func Messages(ctx context.Context, dir, base, ref string) (string, error) {
+	if strings.HasPrefix(base, "-") {
+		return "", fmt.Errorf("invalid ref %q", base)
+	}
+	out, err := git(ctx, dir, "log", "--format=%B", base+".."+ref, "--")
+	return string(out), err
+}
+
 // Uncommitted lists files that differ from the last commit.
 func Uncommitted(ctx context.Context, dir string) ([]string, error) {
 	out, err := git(ctx, dir, "status", "--porcelain")
