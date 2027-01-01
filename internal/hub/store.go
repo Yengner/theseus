@@ -80,6 +80,14 @@ CREATE TABLE IF NOT EXISTS runs (
 	PRIMARY KEY (service, id)
 );
 
+-- Every visit, added up for each minute. Kept for a day.
+CREATE TABLE IF NOT EXISTS traffic (
+	service TEXT NOT NULL,
+	minute  INTEGER NOT NULL, -- seconds since 1970
+	body    TEXT NOT NULL,
+	PRIMARY KEY (service, minute)
+);
+
 -- What GitHub last said about each app's pull requests.
 CREATE TABLE IF NOT EXISTS changes (
 	service    TEXT PRIMARY KEY,

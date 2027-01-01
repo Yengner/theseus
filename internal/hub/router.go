@@ -20,6 +20,11 @@ func (h *Hub) SaveRouterReport(service string, r api.RouterReport) error {
 	if err != nil {
 		return err
 	}
+	if r.Minute != nil {
+		if err := h.saveMinute(service, *r.Minute); err != nil {
+			return err
+		}
+	}
 	_, err = h.db.Exec(`
 		INSERT INTO routers (service, body) VALUES (?, ?)
 		ON CONFLICT (service) DO UPDATE SET body = excluded.body, updated_at = CURRENT_TIMESTAMP`,

@@ -27,6 +27,7 @@ type RouterReport struct {
 	NewUp    bool            `json:"new_up"`
 	OldUp    bool            `json:"old_up"`
 	Features []FeatureReport `json:"features"`
+	Minute   *Minute         `json:"minute,omitempty"` // the newest full minute of traffic
 }
 
 // FeatureReport is one feature's last minute on the new version.

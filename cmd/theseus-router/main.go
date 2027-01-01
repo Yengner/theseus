@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // proxyTo returns a handler that forwards requests to one version.
@@ -158,9 +159,11 @@ func main() {
 
 	go oldVisits.watch(nil, nil) // nothing to switch to, so it only forgets old visits
 
+	flow := &traffic{}
 	go sendReports(ctx, hub, *service, func() api.RouterReport {
 		report := newReport(features, visits, oldVisits, pins, rescues, newApp, oldApp)
 		report.Running, report.Canary = *copies.current.Load(), trial.report()
+		report.Minute = flow.full(time.Now())
 		return report
 	})
 
@@ -174,22 +177,25 @@ func main() {
 			if static {
 				trialFiles.ServeHTTP(w, r)
 			} else {
-				serve(trial.app.handler, w, r, feature, trial.add)
+				serve(trial.app.handler, w, r, feature, flow.also("canary", trial.add))
 			}
 			return
 		}
 		v := choose(rescued || pinned, newApp, oldApp)
 		switch {
 		case v == nil:
+			if !static { // files aren't visits
+				flow.add("", feature, http.StatusServiceUnavailable, time.Now())
+			}
 			http.Error(w, "This page is down for a moment. Please try again soon.", http.StatusServiceUnavailable)
 		case v == newApp && static:
 			files.ServeHTTP(w, r)
 		case rescued:
-			serve(v.handler, w, r, feature, rescues.result)
+			serve(v.handler, w, r, feature, flow.also("old", rescues.result))
 		case v == newApp:
-			serve(v.handler, w, r, feature, visits.add)
+			serve(v.handler, w, r, feature, flow.also("new", visits.add))
 		default:
-			serve(v.handler, w, r, feature, oldVisits.add)
+			serve(v.handler, w, r, feature, flow.also("old", oldVisits.add))
 		}
 	})
 

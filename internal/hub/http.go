@@ -30,6 +30,7 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("DELETE /v1/services/{service}/canary", h.handleEndCanary)
 	mux.HandleFunc("GET /v1/ports", h.handlePorts)
 	mux.HandleFunc("GET /v1/services/{service}/overview", h.handleOverview)
+	mux.HandleFunc("GET /v1/services/{service}/traffic", h.handleTraffic)
 	mux.HandleFunc("GET /v1/services/{service}/runs", h.handleRuns)
 	mux.HandleFunc("GET /v1/services/{service}/runs/{id}", h.handleRun)
 	mux.HandleFunc("PUT /v1/services/{service}/runs/{id}", h.handleSaveRun)

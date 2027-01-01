@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gametime · Theseus</title>
+<style>
+/* Same colors, sizes and spacing as web/src/styles.css. Only what's under "Pipeline" is new. */
+:root {
+  color-scheme: light dark;
+  --bg:#f6f7f8; --panel:#fff; --raise:#f0f1f3; --line:#e1e4e8; --ink:#171a1f; --soft:#5d6673;
+  --new:#2563c9; --old:#9a6200; --canary:#a2329a; --ok:#1c7c4a; --bad:#c4302b; --bad-bg:#fdf0ef; --old-bg:#fbf4e6;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg:#101214; --panel:#16191d; --raise:#1e2227; --line:#282d34; --ink:#e4e7eb; --soft:#8d97a5;
+  --new:#3d8bf2; --old:#b9831c; --canary:#e06aa8; --ok:#57b984; --bad:#f0766f; --bad-bg:#2a1a1b; --old-bg:#272014;
+} }
+* { box-sizing:border-box; margin:0; }
+body { background:var(--bg); color:var(--ink); font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; }
+.mono { font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace; font-size:12px; }
+.soft { color:var(--soft); } .bad { color:var(--bad); }
+.num { font-variant-numeric:tabular-nums; text-align:right; white-space:nowrap; }
+.unseen { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+:focus-visible { outline:2px solid var(--new); outline-offset:1px; }
+ol, ul { list-style:none; padding:0; }
+a { color:inherit; }
+.top { display:flex; align-items:center; gap:20px; height:46px; padding:0 20px; background:var(--panel); border-bottom:1px solid var(--line); }
+.top h1 { font-size:14px; } .top nav { display:flex; gap:16px; height:100%; }
+.top nav a { display:flex; align-items:center; color:var(--soft); text-decoration:none; border:solid transparent; border-width:2px 0; }
+.top nav a[aria-current] { color:var(--ink); border-bottom-color:var(--ink); }
+.top .right { margin-left:auto; color:var(--soft); white-space:nowrap; }
+.dot { display:inline-block; width:7px; height:7px; margin-right:6px; border-radius:50%; background:var(--ok); vertical-align:1px; }
+main { max-width:1320px; margin:0 auto; padding:16px 20px; }
+.panel { min-width:0; background:var(--panel); border:1px solid var(--line); border-radius:6px; }
+.panel h2 { display:flex; align-items:center; gap:10px; min-height:40px; padding:0 14px; border-bottom:1px solid var(--line); font-size:13px; font-weight:600; }
+.panel h2 .soft { font-weight:400; }
+.mark { color:var(--soft); }
+.mark.passed { color:var(--ok); } .mark.failed { color:var(--bad); } .mark.running { color:var(--new); }
+
+
+/* Shared with the Pipeline page */
+.head { padding:14px 16px 0; }
+.head h2 { min-height:0; padding:0; border:0; font-size:17px; line-height:1.3; overflow-wrap:anywhere; }
+.head p { margin-top:3px; display:flex; flex-wrap:wrap; gap:2px 14px; color:var(--soft); }
+.mini { display:grid; grid-template-columns:repeat(3,1fr); gap:3px; } .mini i { height:4px; border-radius:1px; background:var(--line); }
+.mini .passed { background:var(--ok); } .mini .failed { background:var(--bad); } .mini .running { background:var(--new); } .mini .canary { background:var(--canary); } .mini .ready { background:var(--ink); }
+.mini .skipped { background:none; border-top:1px dashed var(--soft); height:0; align-self:center; }
+.shares { display:grid; grid-template-columns:repeat(4,1fr); gap:4px; }
+.shares li { padding-top:5px; border-top:4px solid var(--line); color:var(--soft); font-variant-numeric:tabular-nums; }
+.shares .done { border-color:var(--ok); } .shares .now { border-color:var(--canary); color:var(--ink); font-weight:600; }
+
+/* ---- Overview ---- */
+.stack { display:grid; gap:16px; min-width:0; }
+.below { display:grid; grid-template-columns:minmax(0,1fr) 340px; gap:16px; align-items:start; }
+.head .row { display:flex; gap:16px; align-items:start; justify-content:space-between; }
+.head input { width:170px; height:28px; padding:0 9px; background:var(--bg); border:1px solid var(--line); border-radius:4px; color:inherit; font:inherit; }
+
+/* The board: a column for each version, a row for each feature. A rollback is a feature sliding left. */
+.board { display:grid; grid-template-columns:minmax(96px,150px) repeat(var(--n),minmax(0,1fr)) 176px; column-gap:12px; padding:16px; }
+.version { min-width:0; margin-bottom:8px; padding:9px 12px 10px; border:1px solid var(--line); border-top:3px solid var(--c); border-radius:6px; }
+.version header { display:flex; align-items:baseline; gap:8px; }
+.version h3 { font-size:15px; letter-spacing:.01em; }
+.version .share { margin-left:auto; font-size:19px; font-weight:600; line-height:1.2; }
+.version p { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.version.down { --c:var(--bad); background:var(--bad-bg); }
+.old { --c:var(--old); } .new { --c:var(--new); } .canary { --c:var(--canary); }
+.corner { align-self:end; padding:0 0 12px; color:var(--soft); }
+.feature { display:contents; }
+.feature > * { min-height:38px; display:flex; align-items:center; min-width:0; }
+.feature > .name { gap:7px; font-weight:600; overflow-wrap:anywhere; }
+.slot { position:relative; }
+.slot::before { content:""; position:absolute; left:-12px; right:0; top:50%; border-top:1px solid var(--line); }
+.name + .slot::before { left:0; }
+.slot > * { position:relative; }
+.plank { flex:1; display:flex; justify-content:space-between; gap:10px; padding:5px 11px; border-radius:5px; color:var(--ink); font-variant-numeric:tabular-nums;
+  background:color-mix(in srgb,var(--c) 13%,var(--panel)); box-shadow:inset 3px 0 var(--c); }
+.plank.failing { background:var(--bad-bg); box-shadow:inset 3px 0 var(--bad); } .plank .rate { color:var(--soft); } .plank.failing .rate { color:var(--bad); font-weight:600; }
+.trying { flex:1; padding:4px 11px; border:1px dashed var(--c); border-radius:5px; background:var(--panel); color:var(--soft); font-variant-numeric:tabular-nums; }
+.empty { width:7px; height:7px; margin-left:8px; border-radius:50%; background:var(--panel); border:1.5px solid var(--line); }
+.left { display:flex; gap:8px; padding:0 10px 0 9px; background:var(--panel); color:var(--soft); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.left b { color:var(--old); font-weight:600; }
+.tag { padding:0 5px; border:1px solid var(--line); border-radius:4px; color:var(--soft); font-size:11px; font-weight:400; }
+.spark { display:flex; align-items:flex-end; gap:1px; height:24px; width:100%; align-self:center; }
+.spark i { flex:1; display:flex; flex-direction:column; justify-content:flex-end; height:100%; }
+.spark i::after { content:""; height:var(--h); background:var(--soft); opacity:.55; } .spark i::before { content:""; height:var(--e); background:var(--bad); }
+
+/* Last hour. Two small charts share one time axis: who answered, and what failed. */
+.legend { display:flex; gap:14px; margin-left:auto; font-weight:400; color:var(--soft); }
+.legend span::before { content:""; display:inline-block; width:9px; height:9px; margin-right:6px; border-radius:2px; background:var(--c); }
+.chart { position:relative; padding:30px 16px 12px 52px; }
+.plot { position:relative; display:flex; align-items:flex-end; gap:2px; height:104px; border-bottom:1px solid var(--line); }
+.plot.fails { height:34px; margin-top:20px; }
+.plot .lab { position:absolute; left:-46px; width:38px; text-align:right; color:var(--soft); transform:translateY(-50%); font-variant-numeric:tabular-nums; }
+.plot .grid-line { position:absolute; left:0; right:0; border-top:1px solid var(--line); }
+.bar { position:relative; flex:1; height:100%; display:flex; flex-direction:column; justify-content:flex-end; gap:1px; }
+.bar:hover { background:var(--raise); } .bar b { display:block; background:var(--c); } .bar b:first-child { border-radius:2px 2px 0 0; }
+.bar.none { background:repeating-linear-gradient(135deg,transparent 0 3px,var(--line) 3px 4px); }
+.event { position:absolute; top:-22px; bottom:0; border-left:1.5px solid var(--ink); z-index:1; pointer-events:none; }
+.event span { position:absolute; top:-3px; left:5px; white-space:nowrap; font-size:12px; } .event.flip span { left:auto; right:5px; } .event.back { border-color:var(--old); }
+.hours { display:flex; justify-content:space-between; margin-top:5px; color:var(--soft); font-variant-numeric:tabular-nums; }
+.tip { position:absolute; z-index:2; top:6px; min-width:132px; padding:8px 10px; background:var(--panel); border:1px solid var(--line); border-radius:6px; box-shadow:0 4px 14px rgb(0 0 0 / .14); pointer-events:none; }
+.tip div { display:flex; justify-content:space-between; gap:16px; }
+
+.next li { padding:9px 14px 11px; } .next li + li { border-top:1px solid var(--line); }
+.next .line { display:flex; justify-content:space-between; gap:10px; margin-bottom:5px; } .next .line span:first-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.more { margin-left:auto; font-weight:400; color:var(--soft); text-underline-offset:3px; text-decoration-color:var(--line); }
+.release { padding:11px 14px 12px; } .release .shares { margin-top:11px; }
+.now-step { margin-top:9px; color:var(--soft); }
+.time-line { padding:8px 0 10px; }
+.time-line li { position:relative; display:grid; grid-template-columns:58px 11px minmax(0,1fr); gap:10px; padding:6px 14px; }
+.time-line li::before { content:""; position:absolute; left:87px; top:0; bottom:0; border-left:1px solid var(--line); } .time-line li:first-child::before { top:14px; } .time-line li:last-child::before { bottom:calc(100% - 14px); }
+.time-line i { position:relative; width:11px; height:11px; margin-top:4px; border-radius:50%; background:var(--panel); border:2.5px solid var(--c,var(--soft)); }
+
+/* ---- Runs ---- */
+.runs { display:grid; grid-template-columns:320px minmax(0,1fr); gap:16px; align-items:start; }
+.run-list a { display:grid; grid-template-columns:minmax(0,1fr); gap:4px; padding:9px 14px 10px 11px; border-left:3px solid transparent; text-decoration:none; }
+.run-list li + li { border-top:1px solid var(--line); } .run-list a[aria-current] { background:var(--raise); border-left-color:var(--ink); }
+.run-list .mini { grid-template-columns:repeat(7,1fr); } .run-list .line { display:flex; justify-content:space-between; gap:10px; } .run-list .line span:first-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.rail { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); padding:18px 16px 16px; }
+.rail button { position:relative; display:grid; width:100%; justify-items:center; gap:2px; padding:0 4px 7px; background:none; border:0; border-radius:5px; color:inherit; font:inherit; text-align:center; cursor:pointer; }
+.rail button::before { content:""; position:absolute; top:12px; left:0; right:0; border-top:2px solid var(--c); } .rail li:first-child button::before { left:50%; } .rail li:last-child button::before { right:50%; }
+.rail i { position:relative; display:grid; place-items:center; width:26px; height:26px; margin-bottom:5px; border:2px solid var(--c); border-radius:50%; background:var(--panel); color:var(--c); font-style:normal; font-weight:700; font-size:12px; }
+.rail .passed { --c:var(--ok); } .rail .failed { --c:var(--bad); } .rail .waiting { --c:var(--line); }
+.rail button[aria-pressed=true] i { background:var(--c); color:var(--panel); } .rail button[aria-pressed=true] b { text-decoration:underline; text-underline-offset:4px; }
+.rail b { font-weight:600; }
+.output { min-height:150px; padding:12px 16px; background:var(--bg); border-radius:0 0 5px 5px; white-space:pre-wrap; }
+
+.states { position:fixed; right:14px; bottom:14px; display:flex; flex-wrap:wrap; gap:4px; padding:6px; background:var(--panel); border:1px dashed var(--soft); border-radius:6px; } .states a { padding:3px 8px; border-radius:4px; text-decoration:none; } .states a[aria-current] { background:var(--raise); font-weight:600; }
+
+@media (max-width:1100px) { .below { grid-template-columns:minmax(0,1fr); } .board { grid-template-columns:minmax(84px,120px) repeat(var(--n),minmax(0,1fr)); } .hour { display:none !important; } }
+@media (max-width:860px) { .runs { grid-template-columns:minmax(0,1fr); } .rail { grid-template-columns:minmax(0,1fr); gap:2px; } .rail button { grid-template-columns:26px 1fr auto; justify-items:start; align-items:center; gap:10px; width:100%; padding:3px 0; } .rail i { margin:0; } .rail button::before { top:0; bottom:0; left:12px !important; right:auto; border-top:0; border-left:2px solid var(--c); } }
+@media (max-width:640px) {
+  main { padding:10px 10px 70px; } .top { padding:0 12px; gap:14px; } .stack, .below, .runs { gap:10px; } .head .row { display:block; } .head input { width:100%; margin-top:10px; }
+  /* A phone shows the versions as a list, then one line for each feature with its version's color. */
+  .board { grid-template-columns:minmax(0,1fr); padding:12px; } .corner { display:none; } .feature { display:grid; grid-template-columns:minmax(0,38%) minmax(0,1fr); gap:0 10px; } .feature > * { min-height:36px; }
+  .feature .slot:not(:has(.plank,.trying,.left)) { display:none; } .feature .slot { grid-column:2; } .feature .name { grid-column:1; grid-row:1 / span 3; align-items:start; padding-top:8px; } .slot::before { display:none; } .left { padding:0; white-space:normal; }
+  .plank::before, .trying::before { content:attr(data-on); color:var(--soft); } .chart { padding-left:44px; } .plot .lab { left:-40px; width:34px; } .plot { gap:1px; }
+  .event:has(~ .event) span { display:none; } /* two labels would run into each other */
+  .chart p { left:44px !important; }
+}
+</style>
+<header class="top"><h1>gametime</h1><nav aria-label="Pages"><a href="#calm" id="nav-overview">Overview</a><a>Pipeline</a><a href="#runs" id="nav-runs">Runs</a></nav><span class="right"><i class="dot"></i>Router, 1s ago</span></header>
+<main id="page"></main>
+<nav class="states" aria-label="Mockup states"></nav>
+<script>
+const esc=s=>String(s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+const V={old:{name:"Old",title:"Save pages for 10 seconds",mono:"9f35394 :3002 2h ago"},new:{name:"New",title:"Try standard and careful changes for real before main",mono:"71cbfb2 :3005 41m ago"},canary:{name:"Canary",title:"Add a page for each team",mono:"c91d07a :3003"}};
+const three=[["home",212,0],["games",148,0],["scoring",131,0]];
+const act=[["17:16","new","Shipped 71cbfb2","Try standard and careful changes for real before main"],["15:58","new","Shipped 9f35394","Save pages for 10 seconds"],["Dec 31","new","scoring back on New","removed the planted bug"],["Dec 31","old","scoring moved to Old","24 of 24 visits failed"]];
+const S={
+ calm:{say:"Everything is on New",share:{old:0,new:100},f:three.map(([n,v,e])=>({n,v,e,on:"new"}))},
+ canary:{say:"25% of visitors are trying a new release",share:{old:0,new:75,canary:25},f:three.map(([n,v,e],i)=>({n,v:Math.round(v*.75),e,on:"new",can:[0,[33,29,24][i]]}))},
+ rollback:{say:"scoring is on Old. Everything else is on New",tone:"old",share:{old:27,new:73},f:three.map(([n,v,e])=>({n,v,e,on:n==="scoring"?"old":"new",why:n==="scoring"?"24 of 24 failed, 4m ago":""})),act:[["17:53","old","scoring moved to Old","24 of 24 visits failed"]]},
+ down:{say:"New is down. Everyone is on Old",tone:"bad",share:{old:100,new:0},down:"new",f:three.map(([n,v,e])=>({n,v,e,on:"old",why:"New is down"}))},
+ person:{say:"login needs you",tone:"bad",share:{old:0,new:100},f:[...three.map(([n,v,e])=>({n,v,e,on:"new"})),{n:"login",v:40,e:78,on:"new",shared:1}],note:"78% of login visits fail. It's shared, so Theseus won't move it by itself."},
+ many:{say:"reports is on Old. Everything else is on New",tone:"old",share:{old:4,new:96},f:["account","admin","billing","calendar","checkout","customer-notification-preferences","dashboard","exports","home","integrations","invoices","leads","login","messages","reports","search","settings","webhooks"].map((n,i)=>({n,v:(i*37)%290,e:0,on:n==="reports"?"old":"new",shared:n==="login",why:n==="reports"?"waiting for the new export, 2d ago":""})).sort((a,b)=>(a.on==="new")-(b.on==="new")||b.v-a.v)},
+};
+const rnd=(i,k)=>{const x=Math.sin(i*12.9898+k*78.233)*43758.5453;return x-Math.floor(x)};
+const hour=(k)=>Array.from({length:60},(_,i)=>{const base=340+Math.sin(i/9)*70+rnd(i,7)*80;let n=base,o=0,c=0,bad=rnd(i,3)>.9?1:0,none=i>=8&&i<11;
+ if(k==="canary"&&i>56){c=base*.25;n=base-c} if(k==="rollback"){if(i>=54&&i<56)bad=i===54?31:24;if(i>=56){o=base*.27;n=base-o}} if(k==="down"&&i>52){o=base;n=0;if(i===53)bad=52}
+ return none?{none}:{n:Math.round(n),o:Math.round(o),c:Math.round(c),bad}});
+const ev={calm:[[19,"Shipped 71cbfb2"]],canary:[[19,"Shipped 71cbfb2"],[56,"Canary"]],rollback:[[19,"Shipped 71cbfb2"],[55,"scoring to Old","back"]],down:[[19,"Shipped 71cbfb2"],[53,"New went down","back"]]};
+const clock=i=>{const m=17*60+(i-2);return `${Math.floor(m/60)}:${String(m%60).padStart(2,"0")}`};
+function overview(k){
+  const s=S[k],cols=["old","new",...(s.share.canary?["canary"]:[])],total=s.f.reduce((a,f)=>a+f.v,0),H=hour(k);
+  const version=c=>`<section class="version ${c} ${s.down===c?"down":""}"><header><h3>${V[c].name}</h3><span class="${s.down===c?"bad":"soft"}">${s.down===c?"Down":"Healthy"}</span><span class="share">${s.share[c]}%</span></header><p title="${V[c].title}">${V[c].title}</p><p class="mono soft">${V[c].mono}</p></section>`;
+  const spark=(f,i)=>`<span class="spark" role="img" aria-label="${f.n}, last hour">${H.map((m,j)=>m.none?"<i></i>":`<i style="--h:${f.v?Math.round(22+rnd(j,i+11)*34+Math.sin(j/9)*14):0}%;--e:${f.n==="scoring"&&m.bad>9?40:f.n==="login"&&f.e&&j>50?30:0}%"></i>`).join("")}</span>`;
+  const slot=(f,c)=>{const on=f.on===c;let x="<span class='empty'></span>";
+    if(on)x=`<span class="plank ${f.e>=11?"failing":""}" data-on="${V[c].name}"><span>${f.v?f.v.toLocaleString()+"/min":"No visits"}</span><span class="rate">${f.v?f.e+"% failing":""}</span></span>`;
+    else if(c==="canary")x=f.can?`<span class="trying" data-on="Canary">${f.can[0]} of ${f.can[1]} failed</span>`:`<span class="left">stays on Old</span>`;
+    else if(c==="new"&&f.why)x=`<span class="left" title="${f.why}"><b>←</b>${f.why}</span>`;
+    return `<div class="slot ${c}">${x}</div>`};
+  const max=500,part=(v,c)=>v?`<b class="${c}" style="height:${v/max*100}%"></b>`:"";
+  const head={bad:"down",old:"oldd"}[s.tone]||"";
+  return `<div class="stack"><section class="panel" aria-labelledby="now"><div class="head"><div class="row"><div><h2 id="now">${esc(s.say)}</h2><p><span>${total.toLocaleString()} visits in the last minute</span><span>${s.f.length} features</span>${s.note?`<span class="bad">${s.note}</span>`:""}</p></div>${s.f.length>8?`<input type="search" placeholder="Filter features" aria-label="Filter features">`:""}</div></div>
+   <div class="board" style="--n:${cols.length}"><div class="corner">Feature</div>${cols.map(version).join("")}<div class="corner hour">Last hour</div>
+   ${s.f.map((f,i)=>`<div class="feature"><div class="name">${esc(f.n)}${f.shared?'<span class="tag">shared</span>':""}</div>${cols.map(c=>slot(f,c)).join("")}<div class="hour">${spark(f,i)}</div></div>`).join("")}</div></section>
+  <div class="below"><div class="stack"><section class="panel" aria-labelledby="hour"><h2><span id="hour">Visits each minute</span><span class="legend"><span class="old">Old</span><span class="new">New</span>${s.share.canary?'<span class="canary">Canary</span>':""}</span></h2>
+   <div class="chart" id="chart"><div class="plot">${[500,250].map(v=>`<span class="lab" style="top:${100-v/5}%">${v}</span><span class="grid-line" style="top:${100-v/5}%"></span>`).join("")}<span class="lab" style="top:100%">0</span>
+   ${(ev[k]||ev.calm).map(([i,t,c])=>`<span class="event ${c||""} ${i>40?"flip":""}" style="left:${i/60*100}%"><span>${t}</span></span>`).join("")}
+   ${H.map((m,i)=>m.none?`<div class="bar none" data-i="${i}"></div>`:`<div class="bar" data-i="${i}">${part(m.c,"canary")}${part(m.n,"new")}${part(m.o,"old")}</div>`).join("")}</div>
+   <div class="plot fails"><span class="lab" style="top:0">${k==="rollback"||k==="down"?60:10}</span><span class="lab" style="top:100%">0</span>${H.map((m,i)=>`<div class="bar" data-i="${i}">${m.bad?`<b style="--c:var(--bad);height:${Math.max(6,m.bad/(k==="rollback"||k==="down"?60:10)*100)}%"></b>`:""}</div>`).join("")}</div>
+   <p class="soft" style="position:absolute;left:52px;bottom:68px">Failed</p><div class="hours"><span>${clock(0)}</span><span>${clock(20)}</span><span>${clock(40)}</span><span>now</span></div></div></section>
+   <section class="panel" aria-labelledby="activity"><h2 id="activity">Activity</h2><ol class="time-line">${[...(s.act||[]),...act].map(([t,c,a,b])=>`<li class="${c}"><time class="soft">${t}</time><i></i><div>${a}<p class="soft">${b}</p></div></li>`).join("")}</ol></section></div>
+  <div class="stack"><section class="panel" aria-labelledby="next"><h2><span id="next">Coming next</span><a class="more" href="#calm">Pipeline</a></h2><ol class="next">${[["Add a page for each team",k==="canary"?"Canary":"Ready to ship",["passed","passed",k==="canary"?"canary":"ready"]],["Bump the npm group","In UAT",["passed","running",""]],["Bump typescript to 7","DEV failed",["failed","",""]]].map(([t,w,m])=>`<li><div class="line"><span>${t}</span><span class="${w==="Ready to ship"?"":"soft"}" style="white-space:nowrap;font-weight:${w==="Ready to ship"?600:400}">${w}</span></div><span class="mini">${m.map(x=>`<i class="${x}"></i>`).join("")}</span></li>`).join("")}</ol></section>
+   <section class="panel" aria-labelledby="release"><h2><span id="release">Latest release</span><span class="soft">${k==="canary"?"Running":"Shipped"}</span><a class="more" href="#runs">Runs</a></h2><div class="release"><p>${k==="canary"?V.canary.title:V.new.title}</p><p class="mono soft">${k==="canary"?"c91d07a":"71cbfb2"}</p><ol class="shares">${[5,25,50,100].map(n=>`<li class="${k!=="canary"||n<25?"done":n===25?"now":""}">${n}%</li>`).join("")}</ol><p class="now-step">${k==="canary"?"86 visits at 25%, 0 failed":"Took 2m 2s, 41m ago"}</p></div></section></div></div></div>`;
+}
+const steps=["Ask GitHub","Build","Start the new copy","Check each feature","Canary","Switch visitors","Stop the spare copy"];
+const runs=()=>`<div class="runs"><section class="panel"><h2>Runs <span class="soft">3</span></h2><ol class="run-list">${[["Add a page for each team","17:58",["passed","passed","passed","passed","failed","",""],"Failed at Canary"],[V.new.title,"17:16",Array(7).fill("passed"),"Shipped"],[V.old.title,"15:58",Array(7).fill("passed"),"Shipped"]].map(([t,a,m,w],i)=>`<li><a href="#runs" ${i?"":'aria-current="true"'}><span class="line"><span>${t}</span><span class="soft">${a}</span></span><span class="mini">${m.map(x=>`<i class="${x}"></i>`).join("")}</span><span class="soft">${w}</span></a></li>`).join("")}</ol></section>
+ <div class="stack"><section class="panel"><div class="head"><h2>Add a page for each team</h2><p><span class="bad">Failed at Canary</span><span class="mono">c91d07a</span><span>17:58, took 1m 12s</span></p></div><ol class="rail">${steps.map((n,i)=>{const c=i<4?"passed":i===4?"failed":"waiting";return `<li><button class="${c}" aria-pressed="${i===4}"><i aria-hidden="true">${{passed:"✓",failed:"✕",waiting:""}[c]}</i><b>${n}</b><span class="soft num">${["2s","48s","3s","1s","18s","",""][i]}</span></button></li>`}).join("")}</ol></section>
+ <section class="panel"><h2>Canary <span class="soft">output</span></h2><div class="output mono">5%   24 visits, 0 failed
+25%  41 visits, 9 failed
+teams failed 9 of 12 visits
+stopped at 25% of visitors, and sent everyone back to New</div></section></div></div>`;
+function draw(){const k=location.hash.slice(1)||"canary";page.innerHTML=k==="runs"?runs():overview(S[k]?k:"calm");
+ document.getElementById("nav-overview").toggleAttribute("aria-current",k!=="runs");document.getElementById("nav-runs").toggleAttribute("aria-current",k==="runs");
+ document.querySelector(".states").innerHTML=[...Object.keys(S),"runs"].map(n=>`<a href="#${n}" ${n===k?"aria-current":""}>${n}</a>`).join("");
+ const ch=document.getElementById("chart");if(!ch)return;const H=hour(k);
+ ch.addEventListener("pointermove",e=>{const b=e.target.closest(".bar");ch.querySelector(".tip")?.remove();if(!b)return;const i=+b.dataset.i,m=H[i];const t=document.createElement("div");t.className="tip";t.innerHTML=`<b>${clock(i)}</b>`+(m.none?"<p class='soft'>The router was off</p>":[["New",m.n],["Old",m.o],["Canary",m.c],["Failed",m.bad]].filter(([n,v])=>v||n==="Failed").map(([n,v])=>`<div><span class="soft">${n}</span><span>${v}</span></div>`).join(""));const x=b.getBoundingClientRect().left-ch.getBoundingClientRect().left;t.style.left=(x>ch.clientWidth-170?x-150:x+18)+"px";ch.append(t)});
+ ch.addEventListener("pointerleave",()=>ch.querySelector(".tip")?.remove());}
+addEventListener("hashchange",draw);draw();
+</script>
