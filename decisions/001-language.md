@@ -1,21 +1,17 @@
 # 001: Write it in Go
 
-**Status:** Accepted
+**Status:** going with it
 
-## The situation
+I need three things here. A hub that's always running, an agent on each server, and a command line tool for me. The agent is the one that matters most for this, because it has to go on machines I don't want to install much on.
 
-Mini Apollo needs a hub that is always running, an agent on each server, and a command line tool. The agent has to be easy to put on a machine I don't want to install much on.
-
-## What I chose
-
-Go, for all three programs.
+So I'm writing all of it in Go.
 
 ```text
           one Go module
                │
      ┌─────────┼─────────┐
      ▼         ▼         ▼
-    hub      agent      mini
+    hub      agent     theseus
   (decides)  (acts)  (command line)
      │         │         │
      └─────────┼─────────┘
@@ -24,32 +20,64 @@ Go, for all three programs.
      planner, docker, health
 ```
 
-| Program | Responsibility |
+The router came a few days later, so now it's four programs:
+
+| Program | What it does |
 |---|---|
-| `cmd/theseus` | CLI that lets you control Theseus |
-| `cmd/theseus-hub` | Central server that stores state and coordinates decisions |
-| `cmd/agent` | Manages running containers and executes deployment plans |
-| `cmd/theseus-router` | Routes traffic and monitors feature health |
+| `cmd/theseus` | The CLI, how I control everything |
+| `cmd/theseus-hub` | Saves the state and makes the decisions |
+| `cmd/agent` | Runs the containers and carries out the plans |
+| `cmd/theseus-router` | Sends the traffic and watches how each feature is doing |
 
-## Why
+## Why Go
 
-- It builds to a single file. Putting the agent on a server means copying that file over.
-- Timeouts and cancellation are built in through `context`, and a deploy tool depends on both.
-- Docker and Kubernetes are written in Go, so their code and docs are useful examples.
-- I want to work in production infrastructure, and Go is used a lot there.
+- It builds to one file. Putting the agent on a server is just copying that file over.
+- Timeouts and cancelling are built in with `context`, and a deploy tool needs both all the time.
+- Docker and Kubernetes are written in Go, so I have real code to learn from.
+- I want to work in production infrastructure and Go is used a lot there.
 
 ## What else I looked at
 
 | Option | Why not |
-| --- | --- |
+|---|---|
 | Python | I know it well, but every server would need Python and the right packages |
 | TypeScript | I already use it for DeepVisor, but every server would need Node |
-| Rust | Also builds to one file, but I'd spend more time learning the language than the problem |
+| Rust | Also one file, but I'd spend more time learning Rust than working on the actual problem |
 
-## The downside
+## The bad part
 
-I'm still learning Go, so I'll be slower at first. Error handling also takes more lines than it would in Python.
+I'm still learning Go, so I'm slower at first. Also the error handling takes way more lines than Python.
 
-## What would change my mind
+If I ever need a library that only exists in another language, I'd write just that one part separately and keep the rest in Go.
 
-If I needed a library that only exists in another language, I'd write that one part separately and keep the rest in Go.
+## What changed
+
+**[`14e74bd`](https://github.com/Yengner/theseus/commit/14e74bd)** Dec 20, +164 −0: planner: decide per service, cancel stale plans after a revert *(only the files for this)*
+
+| | File | What it adds |
+|---|---|---|
+| Added | [go.mod](../go.mod) | Starts the Go module. It was still called mini-apollo here |
+
+**[`8719ca5`](https://github.com/Yengner/theseus/commit/8719ca5)** Dec 21, +193 −0: docker: run services in uniquely named, labeled containers *(only the files for this)*
+
+| | File | What it adds |
+|---|---|---|
+| Added | [cmd/agent/main.go](../cmd/agent/main.go) | The agent, the first program I could run |
+
+**[`4fa6a2b`](https://github.com/Yengner/theseus/commit/4fa6a2b)** Dec 21, +204 −1: hub: serve desired state, heartbeats, and results over HTTP *(only the files for this)*
+
+| | File | What it adds |
+|---|---|---|
+| Added | [cmd/hub/main.go](../cmd/theseus-hub/main.go) | The hub |
+
+**[`1a66761`](https://github.com/Yengner/theseus/commit/1a66761)** Dec 22, +342 −12: hub: keep the old version after a failed deploy *(only the files for this)*
+
+| | File | What it adds |
+|---|---|---|
+| Added | [cmd/mini/main.go](../cmd/theseus/main.go) | The CLI, back when it was called `mini` |
+
+**[`9837487`](https://github.com/Yengner/theseus/commit/9837487)** Dec 23, +82 −0: feat: route pinned features to the old version *(only the files for this)*
+
+| | File | What it adds |
+|---|---|---|
+| Added | [cmd/router/main.go](../cmd/theseus-router/main.go) | The router |

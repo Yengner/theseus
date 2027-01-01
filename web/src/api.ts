@@ -14,6 +14,13 @@ export interface Feature {
   switching?: boolean; // Theseus is moving it to old
 }
 
+/** Canary is a new copy that only some visitors get, and what the router saw since share last changed. */
+export interface Canary extends Version {
+  share: number; // how many of 100 visitors get it
+  up: boolean;
+  features: Feature[]; // only those it was asked for
+}
+
 export interface SwitchEvent {
   feature: string;
   action: string; // "pinned" (went to old) or "unpinned" (back on new)
@@ -23,6 +30,7 @@ export interface SwitchEvent {
 
 export interface Overview {
   router: {
+    canary?: Canary; // only while a release is in canary
     running: { new: Version; old: Version };
     new_up: boolean;
     old_up: boolean;
@@ -69,10 +77,12 @@ const service = (app: string) => `/v1/services/${encodeURIComponent(app)}`;
 export async function getOverview(app: string, signal: AbortSignal): Promise<Overview> {
   const o = (await get(`${service(app)}/overview`, signal)) as Overview;
   const none: Version = { commit: "", port: 0 };
+  const { canary } = o.router;
   return {
     ...o,
     router: {
       ...o.router,
+      canary: canary && { ...canary, features: canary.features ?? [] },
       running: { new: o.router.running?.new ?? none, old: o.router.running?.old ?? none },
       features: o.router.features ?? [],
     },

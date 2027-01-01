@@ -81,6 +81,19 @@ func FullCommit(ctx context.Context, dir, ref string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
+// Changed lists the files that ref changed since it left base. A renamed file is listed twice,
+// with its old name and its new one.
+func Changed(ctx context.Context, dir, base, ref string) ([]string, error) {
+	if strings.HasPrefix(base, "-") {
+		return nil, fmt.Errorf("invalid ref %q", base)
+	}
+	out, err := git(ctx, dir, "diff", "--name-only", "--no-renames", "-z", base+"..."+ref, "--")
+	if err != nil {
+		return nil, err
+	}
+	return strings.FieldsFunc(string(out), func(r rune) bool { return r == 0 }), nil
+}
+
 // Uncommitted lists files that differ from the last commit.
 func Uncommitted(ctx context.Context, dir string) ([]string, error) {
 	out, err := git(ctx, dir, "status", "--porcelain")

@@ -2,7 +2,7 @@
 // so none of it can reach the build. Every other app goes to the real hub.
 
 import type { Plugin } from "vite";
-import type { Feature, Overview, Run, SwitchEvent } from "../src/api.ts";
+import type { Canary, Feature, Overview, Run, SwitchEvent } from "../src/api.ts";
 
 const utc = (ago: number) => new Date(Date.now() - ago * 1000).toISOString().slice(0, 19).replace("T", " ");
 
@@ -53,6 +53,62 @@ const quiet = () => three().map((f) => ({ ...f, visits: 0 }));
 const scoringOnOld = () => overview(three(), { pins: [pin("scoring")], history: [pin("scoring"), ...yesterday] });
 const calm = () => overview(three(), { history: yesterday });
 
+const inCanary = (o: Overview, more: Partial<Canary> = {}): Overview => ({
+  ...o,
+  router: {
+    ...o.router,
+    canary: { commit: "c91d07ae52b4", port: 3003, share: 25, up: true, features: [feature("games", 29), feature("home", 33), feature("scoring", 24)], ...more },
+  },
+});
+
+const part = 5; // seconds for each part of the canary loop
+
+/**
+ * canaryLoop ships one release through 5%, 25% and 50%, then one that fails at 25%. Every round has
+ * its own commits, so New and Old follow on from the round before.
+ */
+function canaryLoop(): { overview: Overview; runs: Run[] } {
+  const seconds = (Date.now() - loopStart) / 1000;
+  const round = Math.floor(seconds / (part * 9));
+  const t = seconds - round * part * 9;
+  const now = Math.floor(t / part);
+  const good = (n: number) => (0xc91d07ae52b4 + n * 0x0b3456789a1).toString(16).slice(-12);
+  const bad = (n: number) => (0x5e20b7f3a916 + n * 0x0b3456789a1).toString(16).slice(-12);
+  const portOf = (n: number) => 3003 + (((n % 3) + 3) % 3); // the three copies take turns
+
+  const second = now >= 5;
+  const share = [0, 5, 25, 50, 0, 0, 5, 25, 0][now]!;
+  const live = now >= 4 ? round : round - 1;
+  const o = overview(three().map((f) => ({ ...f, visits: Math.round(f.visits * (1 - share / 100)) })), { history: [] });
+  o.router.running = { new: { commit: good(live), port: portOf(live) }, old: { commit: good(live - 1), port: portOf(live - 1) } };
+  if (share) {
+    // Counted from zero at each share, like the router does.
+    const visits = (perMinute: number) => Math.round(((t - now * part) * perMinute * share) / 50);
+    o.router.canary = {
+      commit: second ? bad(round) : good(round), port: portOf(live + 1), share, up: true,
+      features: three().map((f) => feature(f.name, visits(f.visits / 10), second && share === 25 && f.name === "games" ? visits(f.visits / 10) : 0)).filter((f) => f.visits),
+    };
+  }
+
+  const release = (n: number, fails: boolean): Run => {
+    const age = seconds - (n * 9 + (fails ? 5 : 0)) * part;
+    const canary = (fails ? 2 : 3) * part;
+    const steps: [string, number][] = [["Ask GitHub", 1], ["Build", 2], ["Start the new copy", 1], ["Check each feature", 1], ["Canary", canary]];
+    if (!fails) steps.push(["Switch visitors", 1], ["Stop the spare copy", 1]);
+    const lasts = steps.reduce((sum, [, s]) => sum + s, 0);
+    const title = fails ? "Load games from the new stats provider (#8)" : "Show team colors on the scoring page (#6)";
+    const commit = fails ? bad(n) : good(n);
+    if (age >= lasts) return run(commit, title, fails ? "failed" : "shipped", age, steps, fails ? "failed" : "passed");
+    let from = 0;
+    const begun = steps.filter(([, s]) => (from += s) - s <= age);
+    return run(commit, title, "running", age, begun, "running");
+  };
+  const list = [release(round, false), release(round - 1, true), release(round - 1, false)];
+  if (second) list.unshift(release(round, true));
+  // The status is in the id, and a link has to outlive it.
+  return { overview: o, runs: list.map((r) => ({ ...r, id: `loop-${r.commit}` })) };
+}
+
 const apps: Record<string, () => Overview | null> = {
   "demo-calm": calm,
   "demo-moving": () => overview(with_(three(), "scoring", { errors: 24, switching: true }), { history: yesterday }),
@@ -84,6 +140,13 @@ const apps: Record<string, () => Overview | null> = {
     if (t < 4 || t >= 16) return calm();
     return t < 8 ? overview(with_(three(), "scoring", { errors: 24, switching: true }), { history: yesterday }) : scoringOnOld();
   },
+  "demo-canary": () => inCanary(calm()),
+  "demo-canary-failing": () => inCanary(calm(), { features: [feature("games", 29, 29), feature("home", 33)] }),
+  "demo-canary-old": () => inCanary(scoringOnOld(), { features: [feature("games", 29), feature("home", 33)] }),
+  "demo-canary-other": () => inCanary(calm(), { features: [feature("games", 29), feature("home", 33), feature("other", 11, 9)] }),
+  "demo-canary-down": () => inCanary(calm(), { up: false, features: [feature("games", 12, 9), feature("home", 14, 11)] }),
+  // Goes round every 45 seconds: a release that gets through its canary, then one that doesn't.
+  "demo-loop-canary": () => canaryLoop().overview,
   // New goes down and comes back every 12 seconds, with 25 features.
   "demo-loop-down": () => overview(many(), { newUp: ((Date.now() - loopStart) / 1000) % 12 < 6 }),
 };
@@ -102,7 +165,7 @@ function run(commit: string, title: string, status: string, ago: number, steps: 
   return { id: `${status}-${commit}`, commit, title, status, started: at(0), finished: going ? "0001-01-01T00:00:00Z" : at(t), steps: list, switched: [] };
 }
 
-const allSteps: [string, number][] = [["Ask GitHub", 2], ["Build", 13], ["Start the new copy", 1], ["Switch visitors", 2], ["Stop the spare copy", 5]];
+const allSteps: [string, number][] = [["Ask GitHub", 2], ["Build", 13], ["Start the new copy", 1], ["Check each feature", 3], ["Canary", 30], ["Switch visitors", 2], ["Stop the spare copy", 5]];
 
 // Docker's progress, about like the real thing.
 const buildLines = Array.from({ length: 3200 }, (_, i) =>
@@ -113,6 +176,7 @@ const outputs: Record<string, string> = {
   Build: `(the start was cut)\n${buildLines.join("\n")}\n#90 naming to docker.io/library/demo done\n`,
   "Start the new copy": "starting it on port 3003, no visitors yet\n/ answers, so it's healthy\n",
   "Check each feature": "games: 200\nhome: 200\nscoring: 200\n",
+  Canary: " 5%  21 visits, 0 failed\n25%  62 visits, 0 failed\n50%  118 visits, 0 failed\n",
   "Switch visitors": "new is healthy, so it becomes old\nshipped: new is c91d07ae52b4\n",
   "Stop the spare copy": "stopped 93b1c2baf12e\n",
 };
@@ -120,19 +184,20 @@ const failures: Record<string, string> = {
   "Ask GitHub": "GitHub doesn't have commit c91d07ae52b4 or branch main. Push and merge it first\n",
   "Start the new copy":
     "starting it on port 3003, no visitors yet\n\x1b[31mError: Cannot find module './scores'\x1b[0m\n    at Module._resolveFilename (node:internal/modules/cjs/loader:1212:15)\n<img src=x onerror=alert(1)> is only text here\nit didn't answer on / within 60s\n",
+  Canary: " 5%  21 visits, 0 failed\n25%  62 visits, 29 failed\nnot shipped, and everyone is back on the version from before: stopped at 25% of visitors: games failed 29 of 29 visits\n",
 };
 const withOutput = (r: Run): Run => ({
   ...r,
   steps: r.steps.map((s) => ({ ...s, output: s.output ?? (s.status === "failed" ? failures[s.name] : outputs[s.name]) })),
 });
 
-/** liveRun ships for 60 seconds, again and again, with a step the page has never heard of. */
+/** liveRun ships for 75 seconds, again and again. */
 function liveRun(back = 0): Run {
-  const length = 75;
+  const length = 90;
   const seconds = (Date.now() - loopStart) / 1000;
   const cycle = Math.floor(seconds / length) - back;
   const t = back ? length : seconds % length;
-  const steps: [string, number][] = [["Ask GitHub", 2], ["Build", 35], ["Start the new copy", 4], ["Check each feature", 9], ["Switch visitors", 5], ["Stop the spare copy", 5]];
+  const steps: [string, number][] = [["Ask GitHub", 2], ["Build", 35], ["Start the new copy", 4], ["Check each feature", 9], ["Canary", 15], ["Switch visitors", 5], ["Stop the spare copy", 5]];
   const begin = loopStart + cycle * length * 1000;
   const at = (s: number) => new Date(begin + s * 1000).toISOString();
   let from = 0;
@@ -145,13 +210,13 @@ function liveRun(back = 0): Run {
     list.push({ name, status: done ? "passed" : "running", started: at(from), finished: done ? at(from + takes) : "0001-01-01T00:00:00Z", output: shown.join("\n") + "\n" });
     from += takes;
   }
-  const over = t >= 60;
-  return { id: `live-${cycle}`, commit: "c91d07ae52b4", title: "Show team colors on the scoring page (#6)", status: over ? "shipped" : "running", started: at(0), finished: over ? at(60) : "0001-01-01T00:00:00Z", steps: list, switched: [] };
+  const over = t >= 75;
+  return { id: `live-${cycle}`, commit: "c91d07ae52b4", title: "Show team colors on the scoring page (#6)", status: over ? "shipped" : "running", started: at(0), finished: over ? at(75) : "0001-01-01T00:00:00Z", steps: list, switched: [] };
 }
 
 /** manyRuns has every status, long titles and features that went back. */
 function manyRuns(): Run[] {
-  const kinds: [string, number, string][] = [["shipped", 5, "passed"], ["failed", 3, "failed"], ["shipped", 5, "passed"], ["blocked", 1, "failed"], ["stopped", 2, "running"]];
+  const kinds: [string, number, string][] = [["shipped", 7, "passed"], ["failed", 3, "failed"], ["shipped", 7, "passed"], ["blocked", 1, "failed"], ["stopped", 2, "running"]];
   return Array.from({ length: 49 }, (_, i) => {
     const [status, steps, last] = kinds[i % kinds.length]!;
     const commit = (0xa458f5000157 + i * 0x1234567891).toString(16).slice(0, 12);
@@ -164,6 +229,7 @@ function manyRuns(): Run[] {
 
 function runs(app: string): Run[] {
   if (app === "demo-runs") return manyRuns();
+  if (app === "demo-loop-canary") return canaryLoop().runs;
   if (app === "demo-quiet" || app === "demo-empty") return [];
   const shipped = [
     run("3282b41ef367", app === "demo-many" ? longTitle : "Remove the map that theseus start makes by itself (#5)", "shipped", 3900, allSteps),
@@ -174,6 +240,12 @@ function runs(app: string): Run[] {
   switch (app) {
     case "demo-run-running":
       return [liveRun(), liveRun(1), ...shipped];
+    case "demo-canary":
+    case "demo-canary-failing":
+    case "demo-canary-old":
+    case "demo-canary-down":
+    case "demo-canary-other":
+      return [next("running", 5, "running"), ...shipped];
     case "demo-run-blocked":
       return [next("blocked", 1, "failed"), ...shipped];
     case "demo-run-failed":

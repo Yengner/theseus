@@ -164,6 +164,16 @@ func writeSettings(b *strings.Builder, note, name string, s fingerprint.Settings
 	}
 }
 
+func writeList(b *strings.Builder, name string, list []string) {
+	if len(list) == 0 {
+		return
+	}
+	fmt.Fprintf(b, "  %s:\n", name)
+	for _, entry := range list {
+		fmt.Fprintf(b, "    - %q\n", entry)
+	}
+}
+
 // Write turns a feature list into the text of theseus.yaml.
 func Write(cfg *fingerprint.Config) string {
 	var b strings.Builder
@@ -177,6 +187,12 @@ func Write(cfg *fingerprint.Config) string {
 
 	if cfg.Ship.Check != "" {
 		fmt.Fprintf(&b, "\n# Only ship commits that are on this branch and passed this check.\nship:\n  branch: %q\n  check: %q\n", cfg.Ship.Branch, cfg.Ship.Check)
+	}
+
+	if len(cfg.Lanes.NoShip)+len(cfg.Lanes.Careful) > 0 {
+		b.WriteString("\n# How much testing a file needs. Everything else depends on which features use it.\nlanes:\n")
+		writeList(&b, "no_ship", cfg.Lanes.NoShip)
+		writeList(&b, "careful", cfg.Lanes.Careful)
 	}
 
 	b.WriteString("\n# How imports map to folders.\naliases:\n")

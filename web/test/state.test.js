@@ -6,8 +6,8 @@ import { clock, hubTime, short } from "../src/time.ts";
 
 const f = (name, more = {}) => ({ name, shared: false, visits: 10, errors: 0, ...more });
 const pin = (feature, why = "auto: 24 of 24 visits failed") => ({ feature, action: "pinned", reason: why, at: "2026-12-30 00:26:53" });
-const make = ({ newUp = true, oldUp = true, pins = [], features = [f("home"), f("scoring")], age = 1, commit = "abcdef123456" } = {}) => ({
-  router: { running: { new: { commit, port: 3005 }, old: { commit: "000000000000", port: 3002 } }, new_up: newUp, old_up: oldUp, features },
+const make = ({ newUp = true, oldUp = true, pins = [], features = [f("home"), f("scoring")], age = 1, commit = "abcdef123456", canary } = {}) => ({
+  router: { canary, running: { new: { commit, port: 3005 }, old: { commit: "000000000000", port: 3002 } }, new_up: newUp, old_up: oldUp, features },
   seconds_ago: age, pins, history: [],
 });
 const none = "0001-01-01T00:00:00Z";
@@ -42,6 +42,76 @@ test("a copy's title and age come from the run that shipped it, or are left out"
   assert.deepEqual([old.title, old.liveAt], [undefined, undefined]);
   // A try that failed says nothing about when the commit went live.
   assert.equal(view(make(), [ship("abcdef123456", at, { status: "failed", steps: [] })]).copies[0].liveAt, undefined);
+});
+
+const trial = (more = {}) => ({ commit: "c91d07ae52b4", port: 3003, share: 25, up: true, features: [f("home", { visits: 33 }), f("scoring", { visits: 29, errors: 29 })], ...more });
+const percents = (v) => [...(v.canary ? [v.canary.share] : []), ...v.copies.map((c) => c.percent)];
+
+test("no canary", () => {
+  const v = view(make({ features: [f("home", { visits: 30 })] }));
+  assert.equal(v.canary, undefined);
+  assert.equal(v.features[0].canary, undefined);
+  assert.deepEqual(percents(v), [100, 0]);
+  assert.deepEqual(percents(view(make({ features: [] }))), [undefined, undefined]);
+});
+
+test("the percentages add up to 100", () => {
+  for (const share of [undefined, 5, 25, 50, 99]) {
+    for (let onNew = 0; onNew <= 40; onNew++) {
+      for (const onOld of [1, 3, 7, 200]) {
+        const o = make({ canary: share && trial({ share }), pins: [pin("scoring")], features: [f("home", { visits: onNew }), f("scoring", { visits: onOld })] });
+        const v = view(o);
+        const all = percents(v);
+        assert.equal(all.reduce((a, b) => a + b), 100, `${share} ${onNew} ${onOld}: ${all}`);
+        assert.ok(all.every((p) => p >= 0), `${all}`);
+        const parts = v.copies[0].part + v.copies[1].part + (share ?? 0) / 100;
+        assert.ok(Math.abs(parts - 1) < 1e-9, `${parts}`);
+      }
+    }
+  }
+});
+
+test("the canary's visits stay out of the visits per minute", () => {
+  const v = view(make({ canary: trial() }));
+  assert.deepEqual([v.visits, v.canary.visits, v.canary.errors], [20, 62, 29]);
+  assert.deepEqual(v.copies.map((c) => c.visits), [20, 0]);
+});
+
+test("a canary that's down gets nobody", () => {
+  const v = view(make({ canary: trial({ up: false }) }));
+  assert.equal(v.canary.health, "down");
+  assert.deepEqual(percents(v), [0, 100, 0]);
+  assert.equal(view(make({ canary: trial(), age: 11 })).canary.health, "unknown");
+});
+
+test("the canary column", () => {
+  const cell = (visits, errors, more) => view(make({ canary: trial({ features: [f("home", { visits, errors })] }), ...more })).features[0].canary;
+  assert.deepEqual(cell(29, 29), { text: "29 of 29", bad: true });
+  assert.deepEqual(cell(33, 0), { text: "0 of 33", bad: false });
+  assert.deepEqual(cell(0, 0), { text: "–", bad: false });
+  assert.equal(cell(2, 2).bad, false); // too few errors
+  assert.equal(cell(30, 3).bad, true); // exactly 10%
+  assert.equal(cell(31, 3).bad, false); // under 10%
+  assert.equal(view(make({ canary: trial({ features: [] }) })).features[0].canary.text, "–");
+  // On old by a pin, even with visits from before it. When New is down, the router still sends people to the canary.
+  assert.deepEqual(cell(29, 29, { pins: [pin("home")] }), { text: "stays on old", bad: false });
+  assert.equal(cell(29, 0, { newUp: false }).text, "0 of 29");
+});
+
+test("other has a row only during a canary, and only with visits", () => {
+  const other = (visits, errors, more) => view(make({ canary: trial({ features: [f("home"), f("other", { visits, errors })] }), ...more }));
+  assert.equal(view(make()).other, undefined);
+  assert.equal(view(make({ canary: trial() })).other, undefined);
+  assert.equal(other(0, 0).other, undefined);
+  assert.deepEqual(other(11, 0).other, { text: "0 of 11", bad: false });
+  const v = other(11, 9);
+  assert.deepEqual(v.other, { text: "9 of 11", bad: true });
+  assert.deepEqual(v.features.map((x) => x.name), ["home", "scoring"]); // it isn't counted as a feature
+  assert.equal(v.canary.visits, 21);
+  // A real feature with that name already has a row.
+  const real = other(11, 9, { features: [f("other")] });
+  assert.equal(real.other, undefined);
+  assert.equal(real.features[0].canary.text, "9 of 11");
 });
 
 test("health is unknown when the router or the hub goes quiet", () => {

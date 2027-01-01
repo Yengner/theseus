@@ -16,6 +16,7 @@ func TestWritePreservesAppSettings(t *testing.T) {
 		Health: "/",
 		Build:  fingerprint.Settings{EnvFile: ".env.build", Args: []string{"NEXT_PUBLIC_API_URL"}},
 		Run:    fingerprint.Settings{EnvFile: ".env.run", Args: []string{"DATABASE_URL"}},
+		Lanes:  fingerprint.LaneRules{NoShip: []string{"*.md"}, Careful: []string{".github/"}},
 		Features: map[string]fingerprint.Feature{
 			"home": {
 				Entry: []string{"app/page.tsx"},
@@ -45,6 +46,9 @@ func TestWritePreservesAppSettings(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got.Build, cfg.Build) {
 		t.Errorf("build = %v, want %v", got.Build, cfg.Build)
+	}
+	if !reflect.DeepEqual(got.Lanes, cfg.Lanes) {
+		t.Errorf("lanes = %v, want %v", got.Lanes, cfg.Lanes)
 	}
 	if !reflect.DeepEqual(got.Run, cfg.Run) {
 		t.Errorf("run = %v, want %v", got.Run, cfg.Run)

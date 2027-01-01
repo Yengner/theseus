@@ -1,34 +1,53 @@
 // Turns the hub's JSON into what the page shows. No React in here, so it's easy to test.
 
-import type { Feature, Overview, Run, Step, SwitchEvent } from "./api.ts";
+import type { Canary, Feature, Overview, Run, Step, SwitchEvent } from "./api.ts";
 import { hubTime, isUnset } from "./time.ts";
 
 export type CopyId = "new" | "old";
 export type Health = "up" | "down" | "unknown";
+
+export interface Cell {
+  text: string;
+  bad: boolean;
+}
 
 export interface FeatureView extends Feature {
   copy: CopyId;
   pin?: SwitchEvent;
   moving: boolean; // Theseus is trying it on old
   broken: boolean; // its copy is down, so its pages can't load
+  canary?: Cell; // how it does on the canary, while there is one
 }
 
-/** Copy is one row under Running copies. The page draws a list, so a third one can join later. */
+/** Copy is New or Old under Running copies. The canary has its own type, because its visits mean something else. */
 export interface Copy {
   id: CopyId;
   name: string;
   commit: string; // "" when the hub wasn't told
   port: number;
   health: Health;
-  visits: number;
+  visits: number; // last minute
+  part: number; // how much of everything it gets, from 0 to 1. The wire uses this
+  percent?: number; // the same, rounded so that all rows add up to 100. Missing without visits
   title?: string; // these two come from the run that shipped it, if the hub still has it
   liveAt?: Date;
+}
+
+export interface CanaryCopy {
+  commit: string;
+  port: number;
+  health: Health;
+  share: number; // percent of visitors who get it
+  visits: number; // since the share last changed, so never add these to a copy's visits
+  errors: number;
 }
 
 export interface View {
   hubLost: boolean;
   stale: boolean; // too old to trust
   routerAge: number; // seconds since the router reported
+  canary?: CanaryCopy; // only while a release is in canary
+  other?: Cell; // the canary's visits to paths that belong to no feature. They can stop a release too
   copies: Copy[];
   features: FeatureView[];
   visits: number;
@@ -49,6 +68,7 @@ export function view(o: Overview, runs: Run[] = [], waited = 0, hubLost = false)
   const stale = hubLost || routerAge > staleAfter;
   const up = { new: router.new_up, old: router.old_up };
 
+  const canary = router.canary && canaryCopy(router.canary, stale);
   const features = router.features.map((f): FeatureView => {
     const copy = copyOf(f.name, o);
     return {
@@ -57,8 +77,14 @@ export function view(o: Overview, runs: Run[] = [], waited = 0, hubLost = false)
       pin: o.pins.find((p) => p.feature === f.name),
       moving: !!f.switching && copy === "new" && up.old,
       broken: !stale && !up[copy],
+      canary: router.canary && onCanary(f.name, o, router.canary),
     };
   });
+
+  const visitsOf = (id: CopyId) => features.reduce((sum, f) => sum + (f.copy === id ? f.visits : 0), 0);
+  const visits = visitsOf("new") + visitsOf("old");
+  const rest = 100 - (canary?.share ?? 0); // what the canary leaves for the other two
+  const newPercent = visits ? Math.round((visitsOf("new") / visits) * rest) : 0;
 
   const copies = (["new", "old"] as const).map((id): Copy => {
     const { commit, port } = router.running[id];
@@ -69,13 +95,43 @@ export function view(o: Overview, runs: Run[] = [], waited = 0, hubLost = false)
       commit: commit === "unknown" ? "" : commit,
       port,
       health: stale ? "unknown" : up[id] ? "up" : "down",
-      visits: features.reduce((sum, f) => sum + (f.copy === id ? f.visits : 0), 0),
+      visits: visitsOf(id),
+      part: visits ? ((visitsOf(id) / visits) * rest) / 100 : 0,
+      percent: visits ? (id === "new" ? newPercent : rest - newPercent) : undefined,
       title: ship?.title,
       liveAt: ship && liveAt(ship),
     };
   });
 
-  return { hubLost, stale, routerAge, copies, features, visits: copies.reduce((sum, c) => sum + c.visits, 0) };
+  // The router's name for everything outside theseus.yaml. Someone may have a real feature called that.
+  const listed = features.some((f) => f.name === "other");
+  const other = listed ? undefined : router.canary?.features.find((f) => f.name === "other" && f.visits > 0);
+
+  return { hubLost, stale, routerAge, canary, other: other && failedOf(other), copies, features, visits };
+}
+
+function canaryCopy(c: Canary, stale: boolean): CanaryCopy {
+  return {
+    commit: c.commit,
+    port: c.port,
+    health: stale ? "unknown" : c.up ? "up" : "down",
+    share: c.up ? c.share : 0, // the router sends nobody to a canary that's down
+    visits: c.features.reduce((sum, f) => sum + f.visits, 0),
+    errors: c.features.reduce((sum, f) => sum + f.errors, 0),
+  };
+}
+
+/** onCanary is a feature's cell in the Canary column. */
+function onCanary(name: string, o: Overview, canary: Canary): Cell {
+  // Only a pin keeps a feature off the canary. When New is down, the others are on old and still go to it.
+  if (o.pins.some((p) => p.feature === name)) return { text: "stays on old", bad: false };
+  const f = canary.features.find((f) => f.name === name);
+  return f?.visits ? failedOf(f) : { text: "–", bad: false };
+}
+
+/** failedOf is bad at the same limits theseus ship uses to stop a release. */
+function failedOf(f: Feature): Cell {
+  return { text: `${f.errors.toLocaleString()} of ${f.visits.toLocaleString()}`, bad: f.errors >= 3 && errorRate(f) >= 0.1 };
 }
 
 /** liveAt is when visitors moved to a run's copy, a little before the run ends. */

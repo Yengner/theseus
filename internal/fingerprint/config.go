@@ -18,6 +18,13 @@ type Config struct {
 	Health   string             `yaml:"health"` // a page that answers 200 when the app works
 	Build    Settings           `yaml:"build"`  // what the image needs while it's being built
 	Run      Settings           `yaml:"run"`    // what the app needs while it runs
+	Lanes    LaneRules          `yaml:"lanes"`  // which files need more testing, or none
+}
+
+// LaneRules lists files like "docs/", "*.md" or "worker/schema.sql".
+type LaneRules struct {
+	NoShip  []string `yaml:"no_ship"` // never runs, so it never ships
+	Careful []string `yaml:"careful"` // always gets every test
 }
 
 // Settings are values to take out of an env file.
@@ -48,6 +55,11 @@ func LoadConfig(path string) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	return ParseConfig(path, data)
+}
+
+// ParseConfig reads the text of a theseus.yaml. Problems start with path.
+func ParseConfig(path string, data []byte) (*Config, error) {
 	var c Config
 	// Strict rejects unknown fields, so a typo is an error instead of being ignored.
 	if err := yaml.UnmarshalWithOptions(data, &c, yaml.Strict()); err != nil {
