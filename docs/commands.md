@@ -43,6 +43,7 @@ Run these inside your app's folder.
 |---|---|
 | `theseus changed <old> [new]` | Shows which features changed between two commits |
 | `theseus lane [base]` | Shows how much testing your last commit needs, and why. It compares with `origin/main` unless you name another base. A commit message can ask for more with a line like `Lane: careful, because it deletes data` |
+| `theseus visit <port>` | Opens every page on one running copy, and fails if one is broken or has no example to try |
 | `theseus fingerprint [commit]` | Shows a code for each feature. The same code means the same files |
 
 These don't look at package updates, so "same" isn't a promise if you changed

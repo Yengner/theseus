@@ -68,6 +68,8 @@ func run(args []string, out io.Writer) error {
 		return printLane(ctx, out, "origin/main")
 	case len(args) == 2 && args[0] == "lane":
 		return printLane(ctx, out, args[1])
+	case len(args) == 2 && args[0] == "visit":
+		return visitFeatures(ctx, out, args[1])
 	case len(args) == 1 && args[0] == "map":
 		return writeMap(ctx, out)
 	case len(args) == 2 && (args[0] == "share" || args[0] == "unshare"):

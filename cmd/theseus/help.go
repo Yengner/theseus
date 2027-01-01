@@ -28,6 +28,7 @@ Look
   pins                      what's on the old version
   changed <old> [new]       which features changed between two commits
   lane [base]               how much testing your last commit needs
+  visit <port>              open every page on one running copy, like 3001
 
 Less common: key, map, status, deploy, fingerprint
 To name another app, put it after the command: theseus pins deepvisor
