@@ -106,30 +106,29 @@ main { max-width: 1320px; margin: 0 auto; padding: 16px 20px; }
 .legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 2px; background: var(--c); }
 .nobody { --c: transparent; }
 .legend .nobody::before, .minute .nobody { box-shadow: inset 0 0 0 1.5px var(--bad); }
-.chart { position: relative; padding: 30px 16px 12px 52px; border-radius: 0 0 5px 5px; touch-action: pan-y; }
-.plot { position: relative; display: flex; align-items: flex-end; gap: 2px; height: 104px; border-bottom: 1px solid var(--line); }
-.plot.fails { height: 34px; }
-.failed-label { margin-top: 2px; line-height: 18px; }
+.chart { position: relative; padding: 22px 24px 18px 60px; border-radius: 0 0 5px 5px; touch-action: pan-y; }
+.plot { position: relative; display: flex; align-items: flex-end; gap: 2px; border-bottom: 1px solid var(--line); }
+/* How each minute went: green, with the part that failed in red. Even one failure is tall enough to see. */
+.plot.fails { height: 44px; }
+.legend.worked { margin: 14px 0 8px; }
+.fine { --c: color-mix(in srgb, var(--ok) 60%, var(--panel)); }
+.minute .fine { flex: 1; }
+.fails .failures { flex: none; min-height: 5px; max-height: 100%; }
 .plot .lab { position: absolute; left: -46px; width: 38px; color: var(--soft); text-align: right; transform: translateY(-50%); font-variant-numeric: tabular-nums; }
 .grid-line { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line); }
 .minute { position: relative; flex: 1; display: flex; flex-direction: column; justify-content: flex-end; gap: 1px; height: 100%; }
 .minute b { display: block; flex: 0 1 auto; min-height: 2px; background: var(--c); }
 .minute b:first-child { border-radius: 2px 2px 0 0; }
-.minute .failures { --c: var(--bad); }
+.failures { --c: var(--bad); }
 .minute.off { background: repeating-linear-gradient(135deg, transparent 0 3px, var(--line) 3px 4px); }
 .minute.picked { background-color: var(--raise); box-shadow: 0 0 0 1px var(--soft); }
-/* The dots have their own row, right above the bars. Labels are in the row above that, so nothing crosses them. */
-.event { --c: var(--ink); position: absolute; z-index: 1; top: -5px; width: 0; pointer-events: none; }
-.event.old { --c: var(--old); }
-.event.new { --c: var(--new); }
-.event::before { content: ""; position: absolute; top: 0; bottom: 0; left: -.5px; border-left: 1px solid var(--soft); }
-.event.named::before { top: -17px; }
-.event::after { content: ""; position: absolute; top: -4px; left: -4px; width: 8px; height: 8px; border: 2px solid var(--c); border-radius: 50%; background: var(--panel); }
-.event span { position: absolute; top: -22px; left: 0; padding: 0 5px; font-size: 12px; line-height: 16px; white-space: nowrap; }
-.event.flip span { left: auto; right: 0; }
+/* What happened is a flat dash, as wide as its minute. The dashes share one row, where axisTop leaves room above the bars. */
+.event { position: absolute; top: 10px; left: 0; right: 0; height: 3px; border-radius: 1px; background: var(--c, var(--ink)); pointer-events: none; }
+.event.to-old { --c: var(--old); }
+.event.to-new { --c: var(--new); }
 .hours { display: flex; justify-content: space-between; margin-top: 5px; font-variant-numeric: tabular-nums; }
-.tip-room { position: absolute; z-index: 2; inset: 0 16px 0 52px; pointer-events: none; }
-.tip { position: absolute; top: 30px; min-width: 132px; max-width: 200px; padding: 8px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 14px rgb(0 0 0 / .14); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.tip-room { position: absolute; z-index: 2; inset: 0 24px 0 60px; pointer-events: none; }
+.tip { position: absolute; top: 14px; min-width: 132px; max-width: 200px; padding: 8px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 14px rgb(0 0 0 / .14); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .tip div { display: flex; justify-content: space-between; gap: 16px; }
 .minutes { max-height: 320px; overflow: auto; }
 .minutes:focus-visible, .chart:focus-visible { outline-offset: -2px; }
@@ -328,12 +327,12 @@ tbody tr:last-child > * { border-bottom: 0; }
   .slot.slot.canary { height: 36px; }
   .slot.slot.canary.closed { min-height: 0; height: 0; }
   .panel h2:has(.legend) { flex-wrap: wrap; gap: 4px 10px; padding-block: 7px; }
-  .legend { order: 1; flex-basis: 100%; }
+  h2 .legend { order: 1; flex-basis: 100%; }
   .legend + button { margin-left: auto; }
-  .chart { padding-left: 44px; }
+  .chart { padding: 20px 16px 14px 48px; }
   .plot { gap: 1px; }
   .plot .lab { left: -40px; width: 34px; }
-  .tip-room { left: 44px; }
+  .tip-room { inset: 0 16px 0 48px; }
   th, td { padding: 6px 10px; }
 }
 /* Three pages and a status leave little room for the app's name. The name of test data already says demo. */
@@ -353,5 +352,5 @@ tbody tr:last-child > * { border-bottom: 0; }
   * { transition: none !important; }
 }
 @media (forced-colors: active) {
-  .dot, .on::before, .mini i, .shares li, .minute b, .minute.off, .legend span::before, .spark i::before, .spark i::after, .time-line i, .plank { forced-color-adjust: none; }
+  .dot, .on::before, .mini i, .shares li, .minute b, .minute.off, .event, .legend span::before, .spark i::before, .spark i::after, .time-line i, .plank { forced-color-adjust: none; }
 }

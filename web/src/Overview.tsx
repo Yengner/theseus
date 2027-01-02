@@ -62,7 +62,7 @@ export function Overview({ app }: { app: string }) {
         <Board v={v} title={title} hour={hour} />
         <div className="below">
           <div className="col">
-            <Traffic hour={hour} marks={marks} canary={!!v.canary} none={none} />
+            <Traffic hour={hour} canary={!!v.canary} none={none} />
             <Activity list={activity(hub.data.history, runs.data ?? [])} />
           </div>
           <div className="col">

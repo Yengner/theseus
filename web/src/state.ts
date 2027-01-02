@@ -633,11 +633,10 @@ const minute = 60000; // ms
 const minutes = 60; // in the chart
 const late = 10000; // ms. The router may still be sending a minute that just ended
 
-/** Mark is something that happened, for a line in the chart. */
+/** Mark is something that happened, for a dash in the chart and words in its tooltip. */
 export interface Mark {
   at: number;
   kind: "release" | "old" | "new";
-  label: string;
   text: string;
 }
 
@@ -674,46 +673,15 @@ export function hourOf(list: Minute[], asked: number, marks: Mark[] = []): Colum
 export function marksOf(runs: Run[], history: SwitchEvent[]): Mark[] {
   const list = history.map((e): Mark => {
     const old = e.action === "pinned";
-    return { at: hubTime(e.at).getTime(), kind: old ? "old" : "new", label: `${cutName(e.feature)} to ${old ? "Old" : "New"}`, text: `${e.feature} ${old ? "moved to Old" : "back on New"}` };
+    return { at: hubTime(e.at).getTime(), kind: old ? "old" : "new", text: `${e.feature} ${old ? "moved to Old" : "back on New"}` };
   });
   for (const r of runs) {
     const live = liveAt(r);
     const canary = r.status === "running" && r.steps.find((s) => s.name === "Canary" && !isUnset(s.started));
-    if (live) list.push({ at: live.getTime(), kind: "release", label: `Shipped ${shortCommit(r.commit)}`, text: `Shipped ${shortCommit(r.commit)}` });
-    else if (canary) list.push({ at: hubTime(canary.started).getTime(), kind: "release", label: "Canary", text: `Canary of ${shortCommit(r.commit)} started` });
+    if (live) list.push({ at: live.getTime(), kind: "release", text: `Shipped ${shortCommit(r.commit)}` });
+    else if (canary) list.push({ at: hubTime(canary.started).getTime(), kind: "release", text: `Canary of ${shortCommit(r.commit)} started` });
   }
   return list.sort((a, b) => a.at - b.at);
-}
-
-const cutName = (name: string) => (name.length > 18 ? `${name.slice(0, 17)}…` : name);
-
-export interface PlacedMark extends Mark {
-  column: number; // 60 is the minute that's still going
-  x: number; // the middle of its column, from 0 to 1
-  side?: "right" | "left"; // where its label fits. Without one it only has a line
-}
-
-/** placeMarks gives a label to the newest mark first, and to older ones only where it touches no other. width is the chart's, in px. */
-export function placeMarks(marks: Mark[], hour: Column[], width: number): PlacedMark[] {
-  const start = hour[0]!.at;
-  const taken: [number, number][] = [];
-  return marks
-    .filter((m) => m.at >= start)
-    .toReversed()
-    .map((m): PlacedMark => {
-      const column = Math.min(hour.length, Math.floor((m.at - start) / minute));
-      const part = Math.min(1, (column + 0.5) / hour.length);
-      const x = part * width;
-      const size = m.label.length * 7 + 12; // a little more than it needs
-      const spots = { right: [x, x + size], left: [x - size, x] } as const;
-      const side = (["right", "left"] as const).find((s) => {
-        const [from, to] = spots[s];
-        return from >= 0 && to <= width && taken.every(([a, b]) => to <= a || from >= b);
-      });
-      if (side) taken.push([...spots[side]]);
-      return { ...m, column, x: part, side };
-    })
-    .reverse();
 }
 
 /** roundUp finds a round number that's big enough for an axis. Half of it is round too. */
@@ -721,7 +689,16 @@ export function roundUp(most: number, least = 2): number {
   for (let ten = 1; ; ten *= 10) for (const n of [2, 4, 5, 6, 8, 10]) if (n * ten >= Math.max(most, least) && (n * ten) % 2 === 0) return n * ten;
 }
 
+export const plotHeight = 160; // px
+export const markRoom = 30; // px at the top of the plot that no bar reaches, for the dashes that say something happened
+
+/** axisTop is the top of the visits axis: round, and high enough that the tallest bar stays below those dashes. */
+export const axisTop = (most: number) => roundUp((most * plotHeight) / (plotHeight - markRoom), 10);
+
 export const answered = (c: Column) => c.old + c.new + c.canary + c.nobody;
+
+/** failedPart is how many percent of a minute's visits failed. Without visits nothing worked and nothing failed. */
+export const failedPart = (c: Column): number | undefined => (answered(c) ? Math.min(100, (c.failed / answered(c)) * 100) : undefined);
 
 export interface Tick {
   off: boolean;
