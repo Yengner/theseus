@@ -441,7 +441,7 @@ function run(commit: string, title: string, status: string, ago: number, steps: 
   return { id: `${status}-${commit}`, commit, title, status, started: at(0), finished: going ? "0001-01-01T00:00:00Z" : at(t), steps: list, switched: [] };
 }
 
-const allSteps: [string, number][] = [["Ask GitHub", 2], ["Build", 13], ["Start the new copy", 1], ["Check each feature", 3], ["Canary", 30], ["Switch visitors", 2], ["Stop the spare copy", 5]];
+const allSteps: [string, number][] = [["Ask GitHub", 2], ["Build", 13], ["Start the new copy", 1], ["Check each feature", 3], ["Canary", 30], ["Switch visitors", 2], ["Stop the spare copy", 5], ["Delete old images", 1]];
 
 // Docker's progress, about like the real thing.
 const buildLines = Array.from({ length: 3200 }, (_, i) =>
@@ -455,6 +455,7 @@ const outputs: Record<string, string> = {
   Canary: " 5%  21 visits, 0 failed\n25%  62 visits, 0 failed\n50%  118 visits, 0 failed\n",
   "Switch visitors": "new is healthy, so it becomes old\nshipped: new is c91d07ae52b4\n",
   "Stop the spare copy": "stopped 93b1c2baf12e\n",
+  "Delete old images": "deleted 93b1c2baf12e\n",
 };
 const failures: Record<string, string> = {
   "Ask GitHub": "GitHub doesn't have commit c91d07ae52b4 or branch main. Push and merge it first\n",
@@ -467,13 +468,13 @@ const withOutput = (r: Run): Run => ({
   steps: r.steps.map((s) => ({ ...s, output: s.output ?? (s.status === "failed" ? failures[s.name] : outputs[s.name]) })),
 });
 
-/** liveRun ships for 75 seconds, again and again. */
+/** liveRun ships for 76 seconds, again and again. */
 function liveRun(back = 0): Run {
   const length = 90;
   const seconds = (Date.now() - loopStart) / 1000;
   const cycle = Math.floor(seconds / length) - back;
   const t = back ? length : seconds % length;
-  const steps: [string, number][] = [["Ask GitHub", 2], ["Build", 35], ["Start the new copy", 4], ["Check each feature", 9], ["Canary", 15], ["Switch visitors", 5], ["Stop the spare copy", 5]];
+  const steps: [string, number][] = [["Ask GitHub", 2], ["Build", 35], ["Start the new copy", 4], ["Check each feature", 9], ["Canary", 15], ["Switch visitors", 5], ["Stop the spare copy", 5], ["Delete old images", 1]];
   const begin = loopStart + cycle * length * 1000;
   const at = (s: number) => new Date(begin + s * 1000).toISOString();
   let from = 0;
@@ -486,18 +487,19 @@ function liveRun(back = 0): Run {
     list.push({ name, status: done ? "passed" : "running", started: at(from), finished: done ? at(from + takes) : "0001-01-01T00:00:00Z", output: shown.join("\n") + "\n" });
     from += takes;
   }
-  const over = t >= 75;
-  return { id: `live-${cycle}`, commit: "c91d07ae52b4", title: "Show team colors on the scoring page (#6)", status: over ? "shipped" : "running", started: at(0), finished: over ? at(75) : "0001-01-01T00:00:00Z", steps: list, switched: [] };
+  const over = t >= 76;
+  return { id: `live-${cycle}`, commit: "c91d07ae52b4", title: "Show team colors on the scoring page (#6)", status: over ? "shipped" : "running", started: at(0), finished: over ? at(76) : "0001-01-01T00:00:00Z", steps: list, switched: [] };
 }
 
 /** manyRuns has every status, long titles and features that went back. */
 function manyRuns(): Run[] {
-  const kinds: [string, number, string][] = [["shipped", 7, "passed"], ["failed", 3, "failed"], ["shipped", 7, "passed"], ["blocked", 1, "failed"], ["stopped", 2, "running"]];
+  const kinds: [string, number, string][] = [["shipped", 8, "passed"], ["failed", 3, "failed"], ["shipped", 8, "passed"], ["blocked", 1, "failed"], ["stopped", 2, "running"]];
   return Array.from({ length: 49 }, (_, i) => {
     const [status, steps, last] = kinds[i % kinds.length]!;
     const commit = (0xa458f5000157 + i * 0x1234567891).toString(16).slice(0, 12);
     const r = run(commit, i % 6 === 1 ? longTitle : `Change number ${49 - i} (#${149 - i})`, status, 3000 + i * 9000, allSteps.slice(0, steps), last);
     if (i === 0) r.switched = [pin("scoring", undefined, 2000)];
+    if (i === 5) r.unchecked = "GitHub was down, and the home page was broken";
     if (i === 2) r.switched = [pin("scoring", "auto: 5 of 26 visits failed", 20000), pin("reports", "waiting for the new export format", 19000)];
     return r;
   });

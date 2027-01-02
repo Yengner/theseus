@@ -132,3 +132,30 @@ esac`
 		})
 	}
 }
+
+func TestDeleteOldImages(t *testing.T) {
+	dir := fakeProgram(t, "docker", `cd "$(dirname "$0")"
+echo "$*" >> asked
+case "$*" in
+"image ls "*) printf 'ccc\nbbb\naaa\nused\n' ;;
+*:used) echo "a container is using it" >&2; exit 1 ;;
+esac`)
+	s := &shipping{app: copyOf{image: "gametime:ccc"}}
+	var out bytes.Buffer
+	s.deleteOldImages(t.Context(), &out, api.Versions{New: api.Version{Commit: "ccc"}, Old: api.Version{Commit: "bbb"}})
+
+	asked, err := os.ReadFile(filepath.Join(dir, "asked"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, rest, _ := strings.Cut(string(asked), "\n")
+	if !strings.Contains(list, "reference=gametime:*") || !strings.Contains(list, "label=theseus.commit") {
+		t.Errorf("it could see images that aren't this app's: %s", list)
+	}
+	if want := "image rm gametime:aaa\nimage rm gametime:used\n"; rest != want {
+		t.Errorf("got %q, want %q", rest, want)
+	}
+	if !strings.Contains(out.String(), "deleted aaa") || !strings.Contains(out.String(), "kept used") {
+		t.Errorf("output: %s", &out)
+	}
+}

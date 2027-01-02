@@ -116,6 +116,9 @@ Every ship is saved. See them all, with their output, at
 `http://localhost:7070/apps/<service>/runs`. The values under `run:` in
 `theseus.yaml` are hidden from the saved output.
 
+After a good ship, Theseus deletes the app's old images. It keeps the two that are running, and
+Docker keeps any that a container still uses.
+
 Theseus only stops containers it started. `ship` doesn't undo database changes.
 
 ## Switch features

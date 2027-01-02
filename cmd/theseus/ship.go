@@ -257,7 +257,7 @@ func (s *shipping) stations(ctx context.Context) error {
 		return err
 	}
 
-	return s.step("Stop the spare copy", func(out io.Writer) error {
+	err = s.step("Stop the spare copy", func(out io.Writer) error {
 		time.Sleep(5 * time.Second) // let the last visits finish
 		// A manual switch during the grace period may need the retiring copy again.
 		state, err := freshState(ctx, s.client, s.app.service)
@@ -279,6 +279,33 @@ func (s *shipping) stations(ctx context.Context) error {
 		}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	return s.step("Delete old images", func(out io.Writer) error {
+		s.deleteOldImages(ctx, out, after)
+		return nil // visitors already have the release, so a full disk isn't a failed ship
+	})
+}
+
+// deleteOldImages removes every build of this app except the two that are running.
+func (s *shipping) deleteOldImages(ctx context.Context, out io.Writer, running api.Versions) {
+	app, _, _ := strings.Cut(s.app.image, ":")
+	commits, err := docker.Builds(ctx, app)
+	if err != nil {
+		fmt.Fprintln(out, "couldn't look for old images:", err)
+		return
+	}
+	for _, commit := range commits {
+		if commit == running.New.Commit || commit == running.Old.Commit {
+			continue
+		}
+		if err := docker.DeleteBuild(ctx, app, commit); err != nil {
+			fmt.Fprintf(out, "kept %s: %v\n", commit, err) // Docker says no if a container uses it
+			continue
+		}
+		fmt.Fprintln(out, "deleted", commit)
+	}
 }
 
 // checkFeatures visits every page on the new copy, before any visitor can.
