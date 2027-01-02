@@ -112,14 +112,14 @@ func (s *shipping) endCanary(ctx context.Context) error {
 
 const despiteHint = `If you have to ship anyway: theseus ship --despite "why"`
 
-// takeDespite removes --despite "reason" from a ship command.
-func takeDespite(args []string) (rest []string, reason string, err error) {
-	i := slices.Index(args, "--despite")
+// takeReason removes a flag like --despite "why" from a ship command, and returns the why.
+func takeReason(args []string, flag string) (rest []string, reason string, err error) {
+	i := slices.Index(args, flag)
 	if i < 0 {
 		return args, "", nil
 	}
-	if args[0] != "ship" || i != len(args)-2 || strings.TrimSpace(args[i+1]) == "" {
-		return nil, "", errors.New(`use it like this: theseus ship --despite "the stats API is down, and this adds a notice"`)
+	if args[0] != "ship" || i+1 == len(args) || strings.TrimSpace(args[i+1]) == "" || strings.HasPrefix(args[i+1], "--") {
+		return nil, "", fmt.Errorf(`use it like this: theseus ship %s "why"`, flag)
 	}
-	return args[:i], args[i+1], nil
+	return slices.Concat(args[:i], args[i+2:]), args[i+1], nil
 }

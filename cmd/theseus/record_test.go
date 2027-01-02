@@ -23,7 +23,7 @@ func TestRecorder(t *testing.T) {
 	defer srv.Close()
 
 	settings := map[string]string{"DATABASE_URL": "postgres://fan:s3cr3tpw@db/gametime", "PORT": "3000"}
-	r := newRecorder(api.NewClient(srv.URL, ""), io.Discard, "gametime", "8a1baf1d02c3", "Fix scoring", settings)
+	r := newRecorder(api.NewClient(srv.URL, ""), io.Discard, "gametime", api.Run{Commit: "8a1baf1d02c3", Title: "Fix scoring", Unchecked: "GitHub is down"}, settings)
 	r.step("Build", func(out io.Writer) error {
 		fmt.Fprint(out, strings.Repeat("x", 3*keepOutput), " built on 3000")
 		return nil
@@ -45,6 +45,9 @@ func TestRecorder(t *testing.T) {
 	if run.Status != api.RunFailed || run.Finished.IsZero() || len(run.Steps) != 2 {
 		t.Fatalf("run = %+v", run)
 	}
+	if runs[0].Unchecked != "GitHub is down" || runs[0].Title != "Fix scoring" {
+		t.Errorf("the list lost the title or the reason: %+v", runs[0])
+	}
 	build, start := run.Steps[0], run.Steps[1]
 	if build.Status != api.RunPassed || !strings.HasSuffix(build.Output, "built on 3000") {
 		t.Errorf("build: %s, ends with %q", build.Status, build.Output[len(build.Output)-20:])
@@ -61,7 +64,7 @@ func TestRecorder(t *testing.T) {
 }
 
 func TestShipSurvivesADeadHub(t *testing.T) {
-	r := newRecorder(api.NewClient("http://127.0.0.1:1", ""), io.Discard, "gametime", "8a1baf1d02c3", "", nil)
+	r := newRecorder(api.NewClient("http://127.0.0.1:1", ""), io.Discard, "gametime", api.Run{Commit: "8a1baf1d02c3"}, nil)
 	if err := r.step("Build", func(io.Writer) error { return nil }); err != nil {
 		t.Error("a hub problem broke the ship:", err)
 	}

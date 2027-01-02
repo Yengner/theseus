@@ -26,6 +26,8 @@ type Run struct {
 	Started  time.Time `json:"started"`
 	Finished time.Time `json:"finished"` // zero while it's running
 	Steps    []Step    `json:"steps"`
+
+	Unchecked string `json:"unchecked,omitempty"` // why a person shipped it without asking GitHub
 }
 
 // Step is one station the commit went through.

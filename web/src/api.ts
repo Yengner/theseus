@@ -58,6 +58,7 @@ export interface Run {
   finished: string;
   steps: Step[];
   switched: SwitchEvent[];
+  unchecked?: string; // why a person shipped it without asking GitHub
 }
 
 export interface JobStep {

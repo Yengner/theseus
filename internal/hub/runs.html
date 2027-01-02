@@ -69,8 +69,10 @@ function drawRun(chosen) {
   const going = run.status === "running";
   $("title").textContent = run.title || run.commit;
   $("about").textContent = [nameOf(chosen), run.commit, when(run.started), took(run, going)].filter(Boolean).join(" · ");
-  $("went").textContent = (chosen.switched || [])
-    .map(e => e.feature + " went back to old at " + when(e.at.replace(" ", "T") + "Z") + ": " + e.reason).join("\n");
+  const notes = (chosen.switched || [])
+    .map(e => e.feature + " went back to old at " + when(e.at.replace(" ", "T") + "Z") + ": " + e.reason);
+  if (run.unchecked) notes.unshift("Not checked with GitHub: " + run.unchecked);
+  $("went").textContent = notes.join("\n");
 
   // Show the step you clicked. Otherwise the one that failed, or the newest.
   const failed = run.steps.findIndex(s => s.status === "failed");

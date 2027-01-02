@@ -1,10 +1,15 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -69,5 +74,61 @@ func TestFreePortSkipsSavedAndUnreportedCopies(t *testing.T) {
 	client := api.NewClient(hub.URL, "")
 	if port, err := freePort(t.Context(), client, 3020); err == nil || port != 0 {
 		t.Errorf("all ports are reserved, got port %d and error %v", port, err)
+	}
+}
+
+// fakeProgram puts a pretend gh or docker first on the PATH, and returns the folder it runs in.
+func fakeProgram(t *testing.T, name, script string) (dir string) {
+	t.Helper()
+	dir = t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return dir
+}
+
+func TestShipRulesComeFromMain(t *testing.T) {
+	const features = "features:\n  home: {entry: [app/page.tsx]}\n"
+	const strict = "ship: {branch: main, check: check}\n" + features
+	onMain := func(yaml, compare string) string {
+		// GitHub breaks its base64 into lines
+		text := strings.ReplaceAll(base64.StdEncoding.EncodeToString([]byte(yaml)), "a", "a\\n")
+		return `case "$2" in
+*/contents/theseus.yaml) cat <<'END'
+{"content":"` + text + `"}
+END
+;;
+*/compare/main...*) echo '{"status":"` + compare + `"}' ;;
+*/check-runs*) echo '{"total_count":1,"check_runs":[{"status":"completed","conclusion":"success"}]}' ;;
+*) exit 1 ;;
+esac`
+	}
+	for name, tt := range map[string]struct{ gh, unchecked, wantErr, wantOut string }{
+		"merged":                    {gh: onMain(strict, "behind"), wantOut: `"check" passed`},
+		"a branch without rules":    {gh: onMain(strict, "ahead"), wantErr: "Merge it first"},
+		"main has no rules":         {gh: onMain(features, "ahead"), wantOut: "has no ship rules"},
+		"main has no theseus.yaml":  {gh: "echo 'gh: Not Found (HTTP 404)' >&2; exit 1", wantErr: "there's no theseus.yaml"},
+		"main's file can't be read": {gh: onMain("ship: [", "behind"), wantErr: "theseus.yaml on GitHub"},
+		"GitHub is down":            {gh: "echo 'HTTP 502' >&2; exit 1", wantErr: "not safe to ship"},
+		"a person takes the blame":  {gh: "exit 1", unchecked: "GitHub is down", wantOut: "GitHub is down"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := fakeProgram(t, "gh", tt.gh)
+			// This branch deleted the rules from its own theseus.yaml.
+			if err := os.WriteFile(filepath.Join(dir, "theseus.yaml"), []byte(features), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(dir)
+			s := &shipping{project: &project{root: dir}, full: "8a1baf1d02c3", unchecked: tt.unchecked}
+			var out bytes.Buffer
+			err := s.askGitHub(t.Context(), &out)
+			if tt.wantErr == "" && err != nil || tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) {
+				t.Errorf("got error %v, want %q", err, tt.wantErr)
+			}
+			if !strings.Contains(out.String(), tt.wantOut) {
+				t.Errorf("got %q, want %q", &out, tt.wantOut)
+			}
+		})
 	}
 }

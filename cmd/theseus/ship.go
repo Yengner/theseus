@@ -16,6 +16,7 @@ import (
 
 	"github.com/Yengner/theseus/internal/api"
 	"github.com/Yengner/theseus/internal/docker"
+	"github.com/Yengner/theseus/internal/fingerprint"
 	"github.com/Yengner/theseus/internal/github"
 	"github.com/Yengner/theseus/internal/gitrepo"
 	"github.com/Yengner/theseus/internal/health"
@@ -26,7 +27,7 @@ import (
 )
 
 // shipCommit puts the last commit in front of users, and keeps a healthy copy behind it.
-func shipCommit(ctx context.Context, out io.Writer, client *api.Client, service, despite string) error {
+func shipCommit(ctx context.Context, out io.Writer, client *api.Client, service, despite, unchecked string) error {
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM) // Ctrl+C still cleans up
 	defer stop()
 
@@ -61,10 +62,10 @@ func shipCommit(ctx context.Context, out io.Writer, client *api.Client, service,
 	}
 
 	s := &shipping{
-		project: p, commit: commit, despite: despite, full: full, initial: state.Router.Running,
+		project: p, commit: commit, despite: despite, unchecked: unchecked, full: full, initial: state.Router.Running,
 		app: copyOf{service: service, health: p.cfg.Health, settings: settings},
 	}
-	s.recorder = newRecorder(client, out, service, commit, title, settings)
+	s.recorder = newRecorder(client, out, service, api.Run{Commit: commit, Title: title, Unchecked: unchecked}, settings)
 	err = s.stations(ctx)
 	s.finish(s.ending(ctx, err))
 	return err
@@ -125,18 +126,32 @@ func (c copyOf) start(ctx context.Context, port int) error {
 	})
 }
 
-// askGitHub refuses a commit that isn't merged or didn't pass, if theseus.yaml asks for that.
-func (p *project) askGitHub(ctx context.Context, out io.Writer, full string) error {
-	rules := p.cfg.Ship
-	if rules.Check == "" {
-		fmt.Fprintln(out, "warning: theseus.yaml has no ship rules, so nobody asked GitHub if this passed")
+// askGitHub refuses a commit that isn't merged or didn't pass. The rules come from main on
+// GitHub, so a branch can't change the rules it's judged by.
+func (s *shipping) askGitHub(ctx context.Context, out io.Writer) error {
+	if s.unchecked != "" {
+		fmt.Fprintln(out, "didn't ask GitHub, because you said:", s.unchecked)
 		return nil
 	}
-	if err := github.OnBranch(ctx, p.root, full, rules.Branch); err != nil {
+	data, err := github.FileOnMain(ctx, s.root, "theseus.yaml")
+	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "%s is on %s, waiting for %q to pass\n", full, rules.Branch, rules.Check)
-	if err := github.WaitForCheck(ctx, p.root, full, rules.Check); err != nil {
+	cfg, err := fingerprint.ParseConfig("theseus.yaml on GitHub", data)
+	if err != nil {
+		return err
+	}
+	rules := cfg.Ship
+	if rules.Check == "" {
+		fmt.Fprintln(out, "warning: theseus.yaml on GitHub has no ship rules, so nobody asked if this passed")
+		return nil
+	}
+
+	if err := github.OnBranch(ctx, s.root, s.full, rules.Branch); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "%s is on %s, waiting for %q to pass\n", s.full, rules.Branch, rules.Check)
+	if err := github.WaitForCheck(ctx, s.root, s.full, rules.Check); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "%q passed\n", rules.Check)
@@ -145,8 +160,9 @@ func (p *project) askGitHub(ctx context.Context, out io.Writer, full string) err
 
 // shipping is one ship on its way through the stations.
 type shipping struct {
-	despite  string // why a person wants to ship when nobody can tell if it works
-	inCanary bool   // some visitors may be on the new copy
+	despite   string // why a person wants to ship when nobody can tell if it works
+	unchecked string // why a person wants to ship without asking GitHub
+	inCanary  bool   // some visitors may be on the new copy
 	*project
 	*recorder
 	commit  string
@@ -159,7 +175,7 @@ type shipping struct {
 
 // stations sends the commit through each step, and stops at the first one that fails.
 func (s *shipping) stations(ctx context.Context) error {
-	err := s.step("Ask GitHub", func(out io.Writer) error { return s.askGitHub(ctx, out, s.full) })
+	err := s.step("Ask GitHub", func(out io.Writer) error { return s.askGitHub(ctx, out) })
 	if err != nil {
 		s.blocked = true
 		return err

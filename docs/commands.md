@@ -82,8 +82,14 @@ ship:
   check: "check"
 ```
 
+These rules come from `theseus.yaml` on GitHub's main branch, not from your copy. A branch that
+changes them still has to follow the old ones until it's merged.
+
 `ship` waits up to 15 minutes for the check. If GitHub doesn't answer, it refuses. `pin`
 and `use` never ask GitHub, so you can still go back to the old version.
+
+`theseus ship --unchecked "why"` ships without asking GitHub at all. Everything else still
+happens, and the Runs page shows your reason.
 
 Before anyone sees a release, `ship` opens every page on the new copy. A page like
 `/games/[id]` needs a real example:

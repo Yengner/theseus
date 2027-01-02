@@ -30,14 +30,12 @@ type recorder struct {
 	done chan struct{} // closed when the saver is finished
 }
 
-func newRecorder(client *api.Client, out io.Writer, service, commit, title string, settings map[string]string) *recorder {
+func newRecorder(client *api.Client, out io.Writer, service string, run api.Run, settings map[string]string) *recorder {
 	now := time.Now().UTC()
+	run.ID = now.Format("20060102-150405.000") + "-" + run.Commit
+	run.Status, run.Started, run.Steps = api.RunRunning, now, []api.Step{}
 	r := &recorder{
-		client: client, service: service, out: out, secrets: secretsIn(settings),
-		run: api.Run{
-			ID: now.Format("20060102-150405.000") + "-" + commit, Commit: commit, Title: title,
-			Status: api.RunRunning, Started: now, Steps: []api.Step{},
-		},
+		client: client, service: service, out: out, secrets: secretsIn(settings), run: run,
 		changed: true,
 		stop:    make(chan struct{}),
 		done:    make(chan struct{}),

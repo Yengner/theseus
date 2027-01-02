@@ -94,6 +94,7 @@ function RunLink({ run, current, most }: { run: Run; current: boolean; most: num
         ))}
       </span>
       <span className="soft">{endedAt(run)}</span>
+      {run.unchecked && <span className="on old">Not checked with GitHub</span>}
       {run.switched.length > 0 && <span className="on old">{movedText(run.switched)}</span>}
     </a>
   );
@@ -146,6 +147,7 @@ function Detail({ app, id, switched, most }: { app: string; id: string; switched
             </span>
           </p>
         </div>
+        {run.unchecked && <p className="alert">Not checked with GitHub: {run.unchecked}</p>}
         {wentBack(switched).map((text, i) => (
           <p className="alert" key={i}>
             {text}

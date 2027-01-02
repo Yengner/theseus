@@ -29,7 +29,11 @@ func run(args []string, out io.Writer) error {
 	secret, keyErr := key.Load()
 	client := api.NewClient(hubURL, secret)
 	ctx := context.Background()
-	args, despite, err := takeDespite(args)
+	args, despite, err := takeReason(args, "--despite")
+	if err != nil {
+		return err
+	}
+	args, unchecked, err := takeReason(args, "--unchecked")
 	if err != nil {
 		return err
 	}
@@ -46,7 +50,7 @@ func run(args []string, out io.Writer) error {
 		if keyErr != nil {
 			return keyErr
 		}
-		return shipCommit(ctx, out, client, args[1], despite)
+		return shipCommit(ctx, out, client, args[1], despite, unchecked)
 	case len(args) == 1 && args[0] == "build":
 		_, err := buildImage(ctx, out, os.Stderr, "HEAD")
 		return err

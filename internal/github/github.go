@@ -49,6 +49,18 @@ func OnBranch(ctx context.Context, dir, commit, branch string) error {
 	return nil
 }
 
+// FileOnMain reads a file from the repo's main branch on GitHub, not from this computer.
+func FileOnMain(ctx context.Context, dir, file string) ([]byte, error) {
+	var reply struct {
+		Content []byte `json:"content"` // GitHub sends base64, and Go turns it back into text
+	}
+	err := ask(ctx, dir, "contents/"+file, &reply) // without a branch, GitHub uses the main one
+	if errors.Is(err, errNotFound) {
+		return nil, fmt.Errorf("there's no %s on GitHub's main branch. Merge it first", file)
+	}
+	return reply.Content, err
+}
+
 // WaitForCheck waits until check finishes on commit. It returns an error unless it passed.
 func WaitForCheck(ctx context.Context, dir, commit, check string) error {
 	ctx, cancel := context.WithTimeout(ctx, waitToFinish)
