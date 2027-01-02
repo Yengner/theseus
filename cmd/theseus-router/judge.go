@@ -22,7 +22,6 @@ const (
 	bigJump   = 0.10 // this far above normal is trouble
 )
 
-// judge decides whether a feature's new version looks broken, and says why.
 // judge decides whether a feature looks broken, and says why. It doesn't look for the cause.
 // If everything is failing, the rescuer finds out by asking both versions.
 func judge(feature counts, normal float64) (bool, string) {
