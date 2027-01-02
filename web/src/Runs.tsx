@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { getRun, getRuns, NotFound, type Run, type SwitchEvent } from "./api.ts";
+import { useCallback, useEffect, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { getOverview, getRun, getRuns, NotFound, type Overview, type Run, type SwitchEvent } from "./api.ts";
 import { Shell } from "./App.tsx";
 import { Output } from "./Output.tsx";
 import { firstStep, movedText } from "./output.ts";
-import { Alerts, lostAfter, runsWait } from "./Overview.tsx";
-import { marks, pinnedBecause, runWord, shortCommit, stepStatus, took } from "./state.ts";
+import { Alerts, lostAfter, RouterStatus, runsWait } from "./Overview.tsx";
+import { endedAt, marks, runWord, shortCommit, stepStatus, took, view, wentBack, wentWrong } from "./state.ts";
 import { duration, hubTime, stamp } from "./time.ts";
 import { usePoll } from "./usePoll.ts";
 
@@ -15,7 +15,11 @@ export const watchHash = (changed: () => void) => {
 };
 export const readHash = () => location.hash.slice(1);
 
+const routerWait = (_last?: Overview) => 5000;
+const routerLostAfter = 12; // seconds, because this page asks less often
+
 export function Runs({ app }: { app: string }) {
+  const router = usePoll(getOverview, app, routerWait);
   const list = usePoll(getRuns, app, runsWait);
   const [status, setStatus] = useState("");
   const id = useSyncExternalStore(watchHash, readHash);
@@ -33,10 +37,13 @@ export function Runs({ app }: { app: string }) {
   for (const r of runs) counts.set(r.status, (counts.get(r.status) ?? 0) + 1);
   if (status && !counts.has(status)) counts.set(status, 0);
   const shown = runs.filter((r) => !status || r.status === status);
-  const now = lost ? list.dataAt : Date.now();
+
+  const silent = (Date.now() - router.dataAt) / 1000;
+  const v = router.data && view(router.data, [], silent, !!router.error && silent > routerLostAfter);
+  const most = Math.max(1, ...runs.map((r) => r.steps.length));
 
   return (
-    <Shell app={app} page="runs">
+    <Shell app={app} page="runs" status={v && <RouterStatus v={v} />}>
       <Alerts
         list={lost ? [{ bad: true, title: "Hub is not answering.", text: list.data ? "Last answer" : "Trying again.", ago: list.data && waited }] : []}
       />
@@ -54,47 +61,40 @@ export function Runs({ app }: { app: string }) {
             </select>
           </h2>
           {shown.length === 0 && <p className="line soft">{list.data ? (runs.length ? "No match" : "No runs") : lost ? "Can't load runs" : "Loading"}</p>}
-          <ol className="run-list">
+          <ol className="change-list">
             {shown.map((r) => (
               <li key={r.id}>
-                <RunLink run={r} current={r.id === id} now={now} />
+                <RunLink run={r} current={r.id === id} most={most} />
               </li>
             ))}
           </ol>
         </section>
-        {id && <Detail key={id} app={app} id={id} switched={runs.find((r) => r.id === id)?.switched ?? []} />}
+        {id && <Detail key={id} app={app} id={id} most={most} switched={runs.find((r) => r.id === id)?.switched ?? []} />}
       </div>
     </Shell>
   );
 }
 
-function Status({ run }: { run: Run }) {
-  return (
-    <span className="status">
-      <span className={`mark ${run.status}`} aria-hidden="true">
-        {marks[run.status] ?? "?"}
-      </span>{" "}
-      {runWord(run)}
-    </span>
-  );
-}
-
-function RunLink({ run, current, now }: { run: Run; current: boolean; now: number }) {
-  const seconds = took(run, run, now);
+/** RunLink has one small bar for each step. Every run uses the same width for a step, so one that stopped early is shorter. */
+function RunLink({ run, current, most }: { run: Run; current: boolean; most: number }) {
   const at = hubTime(run.started);
   return (
     <a href={`#${run.id}`} aria-current={current ? "true" : undefined}>
-      <span className="title" title={run.title}>
-        {run.title || shortCommit(run.commit)}
+      <span className="row">
+        <span className="name" title={run.title}>
+          {run.title || shortCommit(run.commit)}
+        </span>
+        <time className="soft num" dateTime={at.toISOString()} title={at.toLocaleString()}>
+          {stamp(at)}
+        </time>
       </span>
-      <time className="soft num" dateTime={at.toISOString()} title={at.toLocaleString()}>
-        {stamp(at)}
-      </time>
-      <span>
-        <Status run={run} /> <span className="mono soft">{shortCommit(run.commit)}</span>
+      <span className="mini" aria-hidden="true" style={{ gridTemplateColumns: `repeat(${most}, 1fr)` }}>
+        {run.steps.map((s, i) => (
+          <i key={i} className={stepStatus(s, run)} />
+        ))}
       </span>
-      <span className="soft num">{seconds === undefined ? "" : duration(seconds)}</span>
-      {run.switched.length > 0 && <span className="on old wide">{movedText(run.switched)}</span>}
+      <span className="soft">{endedAt(run)}</span>
+      {run.switched.length > 0 && <span className="on old">{movedText(run.switched)}</span>}
     </a>
   );
 }
@@ -107,7 +107,7 @@ interface Pick {
   byScroll: boolean; // you only scrolled up, so scrolling back down follows again
 }
 
-function Detail({ app, id, switched }: { app: string; id: string; switched: SwitchEvent[] }) {
+function Detail({ app, id, switched, most }: { app: string; id: string; switched: SwitchEvent[]; most: number }) {
   const ask = useCallback((name: string, signal: AbortSignal) => getRun(name, id, signal), [id]);
   const { data: run, dataAt, error } = usePoll(ask, app, detailWait);
   const [pick, setPick] = useState<Pick>();
@@ -131,31 +131,28 @@ function Detail({ app, id, switched }: { app: string; id: string; switched: Swit
   return (
     <div className="col">
       <section className="panel" aria-labelledby="run">
-        <h2 id="run">
-          <Status run={run} />
-          <span className="soft">
-            {stamp(at)}
-            {seconds !== undefined && `, ${duration(seconds)}`}
-          </span>
-        </h2>
-        <div className="release">
-          <div className="full">{run.title}</div>
-          <span className="mono soft">{run.commit}</span>
+        <div className="head">
+          <h2 id="run" className="full">
+            {run.title || shortCommit(run.commit)}
+          </h2>
+          <p>
+            <span className={wentWrong(run) ? "bad" : undefined}>{endedAt(run)}</span>
+            <span className="mono" title={run.commit}>
+              {shortCommit(run.commit)}
+            </span>
+            <span>
+              {stamp(at)}
+              {seconds !== undefined && (going ? `, ${duration(seconds)} so far` : `, took ${duration(seconds)}`)}
+            </span>
+          </p>
         </div>
-        {switched.length > 0 && (
-          <ul className="switched">
-            {switched.map((e, i) => (
-              <li key={i}>
-                <b>{e.feature} moved to old</b> <span>{pinnedBecause(e)}</span>
-                <time className="soft" dateTime={hubTime(e.at).toISOString()}>
-                  {stamp(hubTime(e.at))}
-                </time>
-              </li>
-            ))}
-          </ul>
-        )}
+        {wentBack(switched).map((text, i) => (
+          <p className="alert" key={i}>
+            {text}
+          </p>
+        ))}
         {run.steps.length === 0 && <p className="line soft">No steps yet</p>}
-        <ol className="steps pick">
+        <ol className="rail" style={{ "--n": Math.max(most, run.steps.length) } as CSSProperties}>
           {run.steps.map((s, i) => {
             const status = stepStatus(s, run);
             const length = took(s, run, now);
@@ -163,14 +160,12 @@ function Detail({ app, id, switched }: { app: string; id: string; switched: Swit
             const choose = () => setPick(going && s.status === "running" ? undefined : { step: i, byScroll: false });
             return (
               <li key={i}>
-                <button type="button" aria-pressed={i === step} onClick={choose}>
-                  <span className={`mark ${status}`} aria-hidden="true">
-                    {marks[status] ?? "?"}
-                  </span>
-                  <span>
+                <button type="button" className={status} aria-pressed={i === step} onClick={choose}>
+                  <i aria-hidden="true">{marks[status] ?? "?"}</i>
+                  <b>
                     {s.name}
                     <span className="unseen">, {status}</span>
-                  </span>
+                  </b>
                   <span className="soft num">{length === undefined ? "" : duration(length)}</span>
                 </button>
               </li>

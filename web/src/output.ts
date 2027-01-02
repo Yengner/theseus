@@ -35,5 +35,5 @@ export function findAll(text: string, query: string): [number, number][] {
 /** movedText says which features went back to old, in a few words. */
 export function movedText(switched: SwitchEvent[]): string {
   const names = [...new Set(switched.map((e) => e.feature))];
-  return names.length === 1 ? `${names[0]} moved to old` : `${names.length} features moved to old`;
+  return names.length === 1 ? `${names[0]} moved to Old` : `${names.length} features moved to Old`;
 }

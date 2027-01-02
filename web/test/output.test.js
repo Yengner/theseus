@@ -29,8 +29,8 @@ test("search ignores case and treats everything as plain text", () => {
 });
 
 test("a feature that moved twice is counted once", () => {
-  assert.equal(movedText([{ feature: "a" }, { feature: "a" }]), "a moved to old");
-  assert.equal(movedText([{ feature: "a" }, { feature: "b" }]), "2 features moved to old");
+  assert.equal(movedText([{ feature: "a" }, { feature: "a" }]), "a moved to Old");
+  assert.equal(movedText([{ feature: "a" }, { feature: "b" }]), "2 features moved to Old");
 });
 
 test("how long a run took", () => {

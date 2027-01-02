@@ -61,7 +61,9 @@ export function Output({ step, name, raw, startAtEnd, live, following, onHold, o
   return (
     <section className="panel" aria-labelledby="output">
       <h2 className="tools">
-        <span id="output">Output</span> <span className="soft name">{name}</span>
+        <span id="output">
+          <span className="name">{name}</span> <span className="soft">output</span>
+        </span>
         {live &&
           (following ? (
             <span className="soft">Following</span>

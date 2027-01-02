@@ -97,6 +97,21 @@ export interface Changes {
   seconds_ago: number; // since Theseus last asked GitHub, even if GitHub didn't answer
 }
 
+export interface Count {
+  visits: number;
+  errors: number;
+}
+
+/** Minute is everyone who visited during one minute. A minute that isn't in the list means the router was off. */
+export interface Minute {
+  at: string; // when it started
+  new: Count;
+  old: Count;
+  canary: Count;
+  nobody: Count; // no copy was up, so all of these failed
+  features: Record<string, Count>; // only those with visits
+}
+
 /** PipelineData is everything the Pipeline page needs, asked at one moment so the parts agree. */
 export interface PipelineData {
   github: Changes;
@@ -152,6 +167,12 @@ export async function getChanges(app: string, signal: AbortSignal): Promise<Chan
     ...c,
     changes: (c.changes ?? []).map((x) => ({ ...x, why: x.why ?? [], jobs: (x.jobs ?? []).map((j) => ({ ...j, steps: j.steps ?? [] })) })),
   };
+}
+
+/** getTraffic returns the last hour, oldest first, without the minute that's still going. */
+export async function getTraffic(app: string, signal: AbortSignal): Promise<Minute[]> {
+  const list = ((await get(`${service(app)}/traffic`, signal)) as Minute[] | null) ?? [];
+  return list.map((m) => ({ ...m, features: m.features ?? {} }));
 }
 
 export async function getPipeline(app: string, signal: AbortSignal): Promise<PipelineData> {

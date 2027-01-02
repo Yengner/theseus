@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useSyncExternalStore } from "react";
 import { getPipeline, NotFound } from "./api.ts";
 import { Shell } from "./App.tsx";
-import { Alerts } from "./Overview.tsx";
+import { Alerts, Shares } from "./Overview.tsx";
 import { readHash, watchHash } from "./Runs.tsx";
 import { changeView, jobWord, marks, newestFirst, pipelineWait, sourceOf, view, type Alert, type ChangeView, type Env, type Gate, type Line } from "./state.ts";
 import { duration, hubTime, isUnset, short } from "./time.ts";
@@ -179,15 +179,7 @@ function EnvBox({ name, env, link }: { name: string; env: Env; link?: string }) 
         {env.seconds !== undefined && <span className="soft num">{duration(env.seconds)}</span>}
       </header>
       {env.note && <p className="note">{env.note}</p>}
-      {env.shares && (
-        <ol className="shares" aria-label="Visitors on the canary">
-          {env.shares.map((s) => (
-            <li key={s.percent} className={s.at} aria-current={s.at === "now" ? "step" : undefined}>
-              {s.percent}%{s.at === "done" && <span className="unseen">, done</span>}
-            </li>
-          ))}
-        </ol>
-      )}
+      {env.shares && <Shares list={env.shares} />}
       {env.jobs.map((j, i) => (
         <div className="job" key={i}>
           {!alone && (

@@ -2,14 +2,14 @@
 // so none of it can reach the build. Every other app goes to the real hub.
 
 import type { Plugin } from "vite";
-import type { Canary, Change, Changes, Feature, Job, JobStep, Overview, Run, SwitchEvent } from "../src/api.ts";
+import type { Canary, Change, Changes, Feature, Job, JobStep, Minute, Overview, Run, SwitchEvent } from "../src/api.ts";
 
 const utc = (ago: number) => new Date(Date.now() - ago * 1000).toISOString().slice(0, 19).replace("T", " ");
 
 const feature = (name: string, visits: number, errors = 0, more: Partial<Feature> = {}): Feature => ({
   name, shared: false, visits, errors, ...more,
 });
-const pin = (name: string, reason = "auto: 24 of 24 visits failed", ago = 95): SwitchEvent => ({
+const pin = (name: string, reason = "auto: 24 of 24 visits failed", ago = 250): SwitchEvent => ({
   feature: name, action: "pinned", reason, at: utc(ago),
 });
 
@@ -52,6 +52,24 @@ const yesterday = [
 const quiet = () => three().map((f) => ({ ...f, visits: 0 }));
 const scoringOnOld = () => overview(three(), { pins: [pin("scoring")], history: [pin("scoring"), ...yesterday] });
 const calm = () => overview(three(), { history: yesterday });
+
+const loopLength = 30; // seconds
+const loopParts = { fails: 7, old: 13, back: 24 }; // when each part of it begins
+
+/** rollbackLoop is scoring failing on New, moving to Old, and coming back, again and again. */
+function rollbackLoop(): Overview {
+  const seconds = (Date.now() - loopStart) / 1000;
+  const t = seconds % loopLength;
+  const switches = (round: number): SwitchEvent[] => {
+    const ago = (at: number) => seconds - round * loopLength - at;
+    const list = [{ ...pin("scoring", "the bug is gone", ago(loopParts.back)), action: "unpinned" }, pin("scoring", undefined, ago(loopParts.old))];
+    return list.filter((_, i) => ago(i ? loopParts.old : loopParts.back) >= 0);
+  };
+  const round = Math.floor(seconds / loopLength);
+  const history = [...switches(round), ...(round > 0 ? switches(round - 1) : []), ...yesterday];
+  if (t >= loopParts.old && t < loopParts.back) return overview(three(), { pins: [history[0]!], history });
+  return t >= loopParts.fails && t < loopParts.old ? overview(with_(three(), "scoring", { errors: 24, switching: true }), { history }) : overview(three(), { history });
+}
 
 const inCanary = (o: Overview, more: Partial<Canary> = {}): Overview => ({
   ...o,
@@ -292,9 +310,86 @@ const pipelines: Record<string, () => Pipeline> = {
   "demo-loop-pipeline": pipelineLoop,
 };
 
+/** coming is what most apps have on GitHub: one that's merged as the newest version, one in UAT, and one that failed. */
+const coming = (): Changes => ({
+  seconds_ago: 6,
+  changes: [
+    change(9, "Bump the npm group", "dependabot/npm", "standard", 140, { author: "dependabot[bot]", jobs: [...devJobs(240), uatRunning(52)] }),
+    change(6, "Show team colors on the scoring page", "team-colors", "quick", 500, { ...mergedAs("c91d07ae52b4", 500), jobs: [...devJobs(900), uatSkipped(730)] }),
+    change(7, "Bump typescript to 7", "dependabot/typescript", "standard", 5400, {
+      author: "dependabot[bot]", jobs: [job("check", "dev", "failed", 5600, 50, [["Lint", "passed", 6], ["Build", "failed", 44]]), uatSkipped(5500)],
+    }),
+  ],
+});
+const noChanges = ["demo-pipeline-empty", "demo-overview-empty", "demo-empty", "demo-quiet", "demo-loop-canary", "demo-hub-down", "demo-no-router"];
+
+// ---- Traffic ----
+
+const noise = (a: number, b: number) => {
+  const x = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453;
+  return x - Math.floor(x);
+};
+/** between says how much of a minute falls inside a stretch of time, from 0 to 1. */
+const between = (minute: number, from: number, to: number) => Math.max(0, Math.min(minute + 60000, to) - Math.max(minute, from)) / 60000;
+
+/** traffic makes up an hour that fits what the app's other answers say. Asking again gives the same numbers. */
+function traffic(app: string): Minute[] {
+  const o = apps[app]?.();
+  if (!o || app === "demo-overview-empty" || o.router.features.length === 0) return [];
+  const now = Date.now();
+  const silent = now - o.seconds_ago * 1000;
+  const downSince = Math.max(loopStart, now) - 4 * 60000; // for a copy that's down
+  const { new_up, old_up } = o.router;
+  const canaries = runs(app).flatMap((r) => {
+    const s = r.steps.find((s) => s.name === "Canary");
+    return s ? [{ from: Date.parse(s.started), to: s.finished.startsWith("0001") ? now : Date.parse(s.finished) }] : [];
+  });
+  const newest = Math.floor(now / 60000) * 60000 - 60000;
+  const list: Minute[] = [];
+  for (let at = newest - 59 * 60000; at <= newest; at += 60000) {
+    const since = Math.round((at - Math.floor(loopStart / 60000) * 60000) / 60000);
+    if (at > silent || (since >= -51 && since <= -49)) continue; // the router was off
+    const m: Minute = { at: new Date(at).toISOString(), new: { visits: 0, errors: 0 }, old: { visits: 0, errors: 0 }, canary: { visits: 0, errors: 0 }, nobody: { visits: 0, errors: 0 }, features: {} };
+    const wave = (key: number) => 0.72 + Math.sin(at / 540000 + key) * 0.14 + noise(at / 60000, key) * 0.28;
+    const down = at >= downSince;
+    o.router.features.forEach((f, i) => {
+      // An app that's down has no visits now, but it had some.
+      const usual = f.visits || (!new_up && !old_up ? 130 : 0);
+      const visits = Math.round(usual * wave(i));
+      if (!visits) return;
+      const pinned = o.pins.find((p) => p.feature === f.name);
+      const since = pinned ? Date.parse(pinned.at.replace(" ", "T") + "Z") : Infinity;
+      let onOld = pinned ? between(at, since, Infinity) : !new_up && old_up && down ? 1 : 0;
+      let failing = pinned?.reason.startsWith("auto") ? between(at, since - 70000, since) * 0.5 : 0;
+      if (app === "demo-loop" && f.name === "scoring" && at > loopStart) {
+        onOld = (loopParts.back - loopParts.old) / loopLength;
+        failing = (loopParts.old - loopParts.fails) / loopLength;
+      }
+      if (f.trouble || f.switching) failing = at > now - 7 * 60000 ? f.errors / f.visits : 0;
+      let errors = Math.round(visits * failing) + (noise(at / 60000, i + 50) > 0.97 ? 1 : 0);
+      if (!new_up && !old_up && down) {
+        m.nobody.visits += visits;
+        m.nobody.errors += visits;
+        errors = visits;
+      } else {
+        const old = Math.round(visits * onOld);
+        const canary = pinned ? 0 : Math.round((visits - old) * 0.25 * canaries.reduce((sum, c) => sum + between(at, c.from, c.to), 0));
+        m.old.visits += old;
+        m.canary.visits += canary;
+        m.new.visits += visits - old - canary;
+        m[onOld === 1 ? "old" : "new"].errors += errors;
+      }
+      m.features[f.name] = { visits, errors };
+    });
+    list.push(m);
+  }
+  return list;
+}
+
 const apps: Record<string, () => Overview | null> = {
   ...Object.fromEntries(Object.entries(pipelines).map(([name, make]) => [name, () => make().overview])),
   "demo-pipeline-empty": () => calm(),
+  "demo-overview-empty": () => overview(quiet(), { history: [] }), // the router just started
   "demo-calm": calm,
   "demo-moving": () => overview(with_(three(), "scoring", { errors: 24, switching: true }), { history: yesterday }),
   "demo-old": scoringOnOld,
@@ -319,12 +414,8 @@ const apps: Record<string, () => Overview | null> = {
   "demo-run-blocked": calm,
   "demo-run-failed": calm,
   "demo-run-stopped": calm,
-  // Goes round every 20 seconds: fine, failing, moved to old, back on new.
-  "demo-loop": () => {
-    const t = ((Date.now() - loopStart) / 1000) % 20;
-    if (t < 4 || t >= 16) return calm();
-    return t < 8 ? overview(with_(three(), "scoring", { errors: 24, switching: true }), { history: yesterday }) : scoringOnOld();
-  },
+  // Goes round every 30 seconds: fine, failing, moved to Old, back on New.
+  "demo-loop": () => rollbackLoop(),
   "demo-canary": () => inCanary(calm()),
   "demo-canary-failing": () => inCanary(calm(), { features: [feature("games", 29, 29), feature("home", 33)] }),
   "demo-canary-old": () => inCanary(scoringOnOld(), { features: [feature("games", 29), feature("home", 33)] }),
@@ -416,13 +507,13 @@ function runs(app: string): Run[] {
   if (pipelines[app]) return pipelines[app]().runs;
   if (app === "demo-runs") return manyRuns();
   if (app === "demo-loop-canary") return canaryLoop().runs;
-  if (app === "demo-quiet" || app === "demo-empty") return [];
+  if (["demo-quiet", "demo-empty", "demo-overview-empty"].includes(app)) return [];
   const shipped = [
-    run("3282b41ef367", app === "demo-many" ? longTitle : "Remove the map that theseus start makes by itself (#5)", "shipped", 3900, allSteps),
+    run("3282b41ef367", app === "demo-many" ? longTitle : "Remove the map that theseus start makes by itself (#5)", "shipped", 2460, allSteps),
     run("a458f5000157", "Only ship merged commits that passed (#4)", "shipped", 50500, allSteps),
   ];
-  const next = (status: string, steps: number, last: string) =>
-    run("c91d07ae52b4", "Show team colors on the scoring page (#6)", status, 40, allSteps.slice(0, steps), last);
+  const next = (status: string, steps: number, last: string, ago = 40) =>
+    run("c91d07ae52b4", "Show team colors on the scoring page (#6)", status, ago, allSteps.slice(0, steps), last);
   switch (app) {
     case "demo-run-running":
       return [liveRun(), liveRun(1), ...shipped];
@@ -431,7 +522,7 @@ function runs(app: string): Run[] {
     case "demo-canary-old":
     case "demo-canary-down":
     case "demo-canary-other":
-      return [next("running", 5, "running"), ...shipped];
+      return [next("running", 5, "running", 200), ...shipped];
     case "demo-run-blocked":
       return [next("blocked", 1, "failed"), ...shipped];
     case "demo-run-failed":
@@ -458,7 +549,7 @@ export function demoApps(): Plugin {
           res.end(`<h1>Test data</h1><ul>${names.map((n) => `<li><a href="/apps/${n}${n.includes("pipeline") ? "/pipeline" : ""}">${n}</a></li>`).join("")}</ul>`);
           return;
         }
-        const [, app, what, id] = /^\/v1\/services\/(demo-[a-z-]+)\/(overview|runs|changes)(?:\/([^/]+))?$/.exec(url) ?? [];
+        const [, app, what, id] = /^\/v1\/services\/(demo-[a-z-]+)\/(overview|runs|changes|traffic)(?:\/([^/]+))?$/.exec(url) ?? [];
         if (!app) return next();
 
         const reply = (status: number, body: string) => {
@@ -472,7 +563,7 @@ export function demoApps(): Plugin {
           const now = Date.now();
           if (now - lastAsk > 15000) firstAsk = now;
           lastAsk = now;
-          return now - firstAsk < 5000 ? reply(200, JSON.stringify(what === "runs" ? [] : what === "changes" ? mockup().changes : calm())) : reply(500, "");
+          return now - firstAsk < 5000 ? reply(200, JSON.stringify(what === "runs" ? [] : what === "changes" ? mockup().changes : what === "traffic" ? traffic("demo-calm") : calm())) : reply(500, "");
         }
         if (id) {
           const one = runs(app).find((r) => r.id === decodeURIComponent(id));
@@ -481,9 +572,10 @@ export function demoApps(): Plugin {
         }
         if (what === "runs") return reply(200, JSON.stringify(runs(app).map((r) => ({ ...r, steps: r.steps.map((s) => ({ ...s, output: undefined })) }))));
         if (what === "changes") {
-          const p = pipelines[app]?.();
-          return p ? reply(200, JSON.stringify(p.changes)) : reply(404, "nobody has asked GitHub about this app yet");
+          const list = pipelines[app]?.().changes ?? (noChanges.includes(app) ? undefined : coming());
+          return list ? reply(200, JSON.stringify(list)) : reply(404, "nobody has asked GitHub about this app yet");
         }
+        if (what === "traffic") return reply(200, JSON.stringify(traffic(app)));
         const o = apps[app]?.();
         return o ? reply(200, JSON.stringify(o)) : reply(404, "no router has connected for this service yet");
       });
