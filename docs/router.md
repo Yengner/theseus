@@ -14,7 +14,8 @@ Browser ──► Router (8090) ──► Look up the path in theseus.map.json
 
 These are the default ports. Every two seconds the router checks the
 path I passed with `-health`. I use `/` for GameTime and the default
-`/login` for Deepvisor. An app can
+`/login` for Deepvisor. A copy that refuses to answer is down right
+away. A slow one is down after three slow checks in a row. An app can
 pass that check while a single feature fails. That's why the router also
 counts real visits.
 

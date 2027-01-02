@@ -1,6 +1,16 @@
 package main
 
-import "testing"
+import (
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strconv"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/Yengner/theseus/internal/health"
+)
 
 func TestChoose(t *testing.T) {
 	tests := []struct {
@@ -31,4 +41,55 @@ func TestChoose(t *testing.T) {
 			}
 		})
 	}
+}
+
+// One slow answer used to move every visitor.
+func TestSlowIsntDown(t *testing.T) {
+	var slow atomic.Bool
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if slow.Load() {
+			select {
+			case <-r.Context().Done():
+			case <-time.After(time.Second):
+			}
+		}
+	}))
+	defer app.Close()
+	u, err := url.Parse(app.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(u.Port())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hc := &health.HTTP{Client: &http.Client{Timeout: 50 * time.Millisecond}}
+	v := newVersion("new")
+	check := func(want bool, when string) {
+		t.Helper()
+		v.check(t.Context(), hc)
+		if v.up.Load() != want {
+			t.Errorf("%s: up = %v, want %v", when, v.up.Load(), want)
+		}
+	}
+
+	slow.Store(true)
+	v.move(port)
+	check(false, "a new copy that's slow the first time")
+	slow.Store(false)
+	check(true, "it answered")
+	slow.Store(true)
+	check(true, "slow once")
+	check(true, "slow twice")
+	slow.Store(false)
+	check(true, "it answered, so the count starts over")
+	slow.Store(true)
+	check(true, "slow once more")
+	check(true, "slow twice more")
+	check(false, "slow three times in a row")
+	check(false, "still slow")
+	slow.Store(false)
+	check(true, "back to normal")
+	app.Close()
+	check(false, "stopped, so it refuses right away")
 }
