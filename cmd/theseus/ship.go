@@ -19,6 +19,7 @@ import (
 	"github.com/Yengner/theseus/internal/github"
 	"github.com/Yengner/theseus/internal/gitrepo"
 	"github.com/Yengner/theseus/internal/health"
+	"github.com/Yengner/theseus/internal/key"
 	"github.com/Yengner/theseus/internal/precheck"
 	"github.com/Yengner/theseus/internal/routes"
 	"github.com/Yengner/theseus/internal/ship"
@@ -175,6 +176,15 @@ func (s *shipping) stations(ctx context.Context) error {
 
 	next := api.Version{Commit: s.commit}
 	err = s.step("Start the new copy", func(out io.Writer) (err error) {
+		// The router reads this when visitors switch, so it knows about new pages.
+		keyFile, err := key.Path()
+		if err != nil {
+			return err
+		}
+		mapFile := filepath.Join(filepath.Dir(keyFile), s.app.service, "maps", s.commit+".json")
+		if err := s.saveMap(ctx, mapFile, s.full); err != nil {
+			return err
+		}
 		if next.Port, err = freePort(ctx, s.client); err != nil {
 			return err
 		}

@@ -92,7 +92,8 @@ func main() {
 	if err != nil {
 		log.Fatal("can't read the feature map (make one with \"theseus map\"): ", err)
 	}
-	table := routes.NewTable(features)
+	pages := &sites{folder: filepath.Join(saved, "maps")}
+	pages.use(features)
 
 	newApp, oldApp := newVersion("new"), newVersion("old")
 	visits, oldVisits := newTracker(), newTracker()
@@ -108,18 +109,18 @@ func main() {
 	files := withFallback(proxyTo(newApp), oldApp.handler)
 	trialFiles := withFallback(proxyTo(trial.app), files)
 	go trial.watch(ctx, hub, *service)
-	// Start fresh so the last pair's errors don't count against this pair.
-	resetVisits := func() {
-		visits.forgetAll()
-		oldVisits.forgetAll()
-	}
 
 	copies := &running{
 		newApp: newApp,
 		oldApp: oldApp,
 		hc:     hc,
 		file:   filepath.Join(saved, "versions.json"),
-		moved:  resetVisits,
+	}
+	copies.moved = func() {
+		// Start fresh so the last pair's errors don't count against this pair.
+		visits.forgetAll()
+		oldVisits.forgetAll()
+		pages.follow(copies.current.Load().New.Commit)
 	}
 	copies.start(ctx, hub, *service)
 	go copies.watch(ctx, hub, *service)
@@ -148,8 +149,9 @@ func main() {
 	}
 	go rescues.watch()
 
-	go visits.watch(slices.Collect(maps.Keys(features)), func(feature, why string) bool {
-		if features[feature].Shared {
+	names := func() []string { return slices.Collect(maps.Keys(pages.now.Load().features)) }
+	go visits.watch(names, func(feature, why string) bool {
+		if pages.now.Load().features[feature].Shared {
 			log.Printf("%s looks broken (%s). It's shared, so a person has to decide", feature, why)
 			return false // keep counting, so the dashboard shows it until it's fixed
 		}
@@ -157,11 +159,11 @@ func main() {
 		return true
 	})
 
-	go oldVisits.watch(nil, nil) // nothing to switch to, so it only forgets old visits
+	go oldVisits.watch(func() []string { return nil }, nil) // nothing to switch to, so it only forgets old visits
 
 	flow := &traffic{}
 	go sendReports(ctx, hub, *service, func() api.RouterReport {
-		report := newReport(features, visits, oldVisits, pins, rescues, newApp, oldApp)
+		report := newReport(pages.now.Load().features, visits, oldVisits, pins, rescues, newApp, oldApp)
 		report.Running, report.Canary = *copies.current.Load(), trial.report()
 		report.Minute = flow.full(time.Now())
 		return report
@@ -169,7 +171,7 @@ func main() {
 
 	router := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
-		feature := table.Feature(path)
+		feature := pages.now.Load().table.Feature(path)
 		rescued := oldApp.up.Load() && rescues.wantsOld(feature, r.Method)
 		pinned := pins.has(feature)
 		static := strings.HasPrefix(path, "/_next/static/")

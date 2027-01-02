@@ -79,7 +79,9 @@ Each app has its own saved files. That keeps a Deepvisor pin out of GameTime.
 └── gametime/    versions.json   pins.json   holds.json
 ```
 
-Each app folder also contains `map.json`, rebuilt by `theseus start`.
+Each app folder also contains `map.json`, rebuilt by `theseus start`, and
+`maps/`, where `theseus ship` saves the map of each version. The router reads
+the right one when visitors switch, so a new page is watched right away.
 State from the older repo-local folders needs a one-time copy.
 
 | File | What it remembers |

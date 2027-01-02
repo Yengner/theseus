@@ -76,8 +76,8 @@ func start(ctx context.Context, out io.Writer, client *api.Client) error {
 		return err
 	}
 	home := filepath.Dir(keyFile) // ~/.theseus
-	mapFile, err := p.saveMap(ctx, filepath.Join(home, service))
-	if err != nil {
+	mapFile := filepath.Join(home, service, "map.json")
+	if err := p.saveMap(ctx, mapFile, "HEAD"); err != nil {
 		return err
 	}
 
@@ -133,21 +133,20 @@ func start(ctx context.Context, out io.Writer, client *api.Client) error {
 	return nil
 }
 
-// saveMap writes the feature map for the router, so nobody has to run "theseus map".
-func (p *project) saveMap(ctx context.Context, folder string) (string, error) {
-	snap, err := gitrepo.Open(ctx, p.root, "HEAD")
+// saveMap writes the feature map of ref for the router, so nobody has to run "theseus map".
+func (p *project) saveMap(ctx context.Context, file, ref string) error {
+	snap, err := gitrepo.Open(ctx, p.root, ref)
 	if err != nil {
-		return "", err
+		return err
 	}
 	data, err := json.Marshal(routes.NewMap(p.cfg, snap.Blobs()))
 	if err != nil {
-		return "", err
+		return err
 	}
-	if err := os.MkdirAll(folder, 0o755); err != nil {
-		return "", err
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		return err
 	}
-	file := filepath.Join(folder, "map.json")
-	return file, os.WriteFile(file, data, 0o644)
+	return os.WriteFile(file, data, 0o644)
 }
 
 // program finds one of Theseus's own programs, next to this one or on the PATH.

@@ -34,9 +34,9 @@ const normal = 0.01
 
 // watch looks at the last minute every 10 seconds and passes on broken features.
 // broken returns true once it has dealt with one, so its errors can be forgotten.
-func (t *tracker) watch(names []string, broken func(feature, why string) bool) {
+func (t *tracker) watch(names func() []string, broken func(feature, why string) bool) {
 	for range time.Tick(10 * time.Second) {
-		for _, name := range names {
+		for _, name := range names() {
 			if bad, why := judge(t.total(name), normal); bad {
 				if broken(name, why) {
 					t.forget(name)
