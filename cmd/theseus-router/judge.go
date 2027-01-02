@@ -23,15 +23,14 @@ const (
 )
 
 // judge decides whether a feature's new version looks broken, and says why.
-func judge(feature, others counts, normal float64) (bool, string) {
-	limit := normal + bigJump
+// judge decides whether a feature looks broken, and says why. It doesn't look for the cause.
+// If everything is failing, the rescuer finds out by asking both versions.
+func judge(feature counts, normal float64) (bool, string) {
 	switch {
 	case feature.visits < minVisits:
 		return false, "not enough visits yet"
-	case feature.errorRate() < limit:
+	case feature.errorRate() < normal+bigJump:
 		return false, "errors are close to normal"
-	case others.visits >= minVisits && others.errorRate() >= limit:
-		return false, "other features are failing too, so it's probably something they share"
 	default:
 		return true, fmt.Sprintf("%d of %d visits failed", feature.errors, feature.visits)
 	}
@@ -74,21 +73,18 @@ func (t *tracker) rotate() {
 	}
 }
 
-// totals returns the last minute for one feature, and for all the others.
-func (t *tracker) totals(feature string) (own, others counts) {
+// total returns one feature's last minute.
+func (t *tracker) total(feature string) counts {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	for name, s := range t.recent {
-		sum := &others
-		if name == feature {
-			sum = &own
-		}
+	var sum counts
+	if s := t.recent[feature]; s != nil {
 		for _, c := range s {
 			sum.visits += c.visits
 			sum.errors += c.errors
 		}
 	}
-	return own, others
+	return sum
 }
 
 // forget drops a feature's visits, so the next decision needs fresh ones.

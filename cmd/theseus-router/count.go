@@ -37,8 +37,7 @@ const normal = 0.01
 func (t *tracker) watch(names []string, broken func(feature, why string) bool) {
 	for range time.Tick(10 * time.Second) {
 		for _, name := range names {
-			own, others := t.totals(name)
-			if bad, why := judge(own, others, normal); bad {
+			if bad, why := judge(t.total(name), normal); bad {
 				if broken(name, why) {
 					t.forget(name)
 				}

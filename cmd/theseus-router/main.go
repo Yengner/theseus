@@ -191,9 +191,14 @@ func main() {
 		case v == newApp && static:
 			files.ServeHTTP(w, r)
 		case rescued:
-			serve(v.handler, w, r, feature, flow.also("old", rescues.result))
+			serve(v.handler, w, r, feature, flow.also("old", func(feature string, status int) {
+				rescues.result(feature, true, status)
+			}))
 		case v == newApp:
-			serve(v.handler, w, r, feature, flow.also("new", visits.add))
+			serve(v.handler, w, r, feature, flow.also("new", func(feature string, status int) {
+				visits.add(feature, status)
+				rescues.result(feature, false, status)
+			}))
 		default:
 			serve(v.handler, w, r, feature, flow.also("old", oldVisits.add))
 		}

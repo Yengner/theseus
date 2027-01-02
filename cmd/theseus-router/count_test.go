@@ -28,8 +28,7 @@ func TestServeCounts(t *testing.T) {
 	leave()
 	visit(left, "/reports") // closed the page early
 
-	own, others := tr.totals("reports")
-	if own != (counts{2, 2}) || others != (counts{1, 1}) {
-		t.Errorf("got %v and %v, want {2 2} and {1 1}", own, others)
+	if got, other := tr.total("reports"), tr.total("other"); got != (counts{2, 2}) || other != (counts{1, 1}) {
+		t.Errorf("got %v and %v, want {2 2} and {1 1}", got, other)
 	}
 }

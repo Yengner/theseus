@@ -32,12 +32,18 @@ counts real visits.
 
 The [judge](../cmd/theseus-router/judge.go) looks at roughly the last minute.
 At least 20 visits must have reached the feature, and at least 11% must
-have returned HTTP 500 or higher. If the other features together also
-meet both thresholds, the problem may be widespread, so it holds off.
+have returned HTTP 500 or higher. For example, 5 failures in 26 visits to
+reports is about 19%. A shared feature always needs a person.
 
-For example, 5 failures in 26 visits to reports is about 19%. If other
-features look fine, the router can try old. A shared feature always needs
-a person to make that decision.
+Then it compares. For a moment, half the page views go to old and half stay
+on new, until each has ten answers.
+
+| New | Old | What happens |
+|---|---|---|
+| Fails | Works | The feature moves to old |
+| Fails | Fails | Nothing moves. It's probably something they share, like the database |
+| Fails | 404 | Nothing moves. Old never had this page |
+| Works | | Nothing moves. It got better by itself |
 
 - [Request flow](../decisions/notes/005-router-flow.md) covers 503s and static files.
 - [Pins](../decisions/notes/006-pins.md) explains what survives a hub outage.

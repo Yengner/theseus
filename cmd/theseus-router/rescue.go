@@ -13,22 +13,26 @@ import (
 type stage int
 
 const (
-	trying  stage = iota // sending a few visits to old, to see if it works
+	trying  stage = iota // sending half the visits to old, to compare
 	holding              // old works, so everything goes there
-	resting              // old failed too, so leave it alone for a while
+	resting              // old is no better, so leave it alone for a while
 )
 
 const (
-	tryVisits = 10
-	restTime  = 5 * time.Minute
+	tryVisits = 10              // for each version
+	tryTime   = time.Minute     // then it's too quiet to compare
+	restTime  = 5 * time.Minute // before trying again
 )
 
 // rescue is one feature in trouble.
 type rescue struct {
 	stage stage
 	why   string
-	old   counts    // how old did during the try
-	until time.Time // when resting ends
+	now   counts    // how new does during the try
+	old   counts    // how old does at the same time
+	gone  int       // how many of old's answers were 404
+	turn  int       // visits so far, to split them in half
+	until time.Time // when the try or the rest ends
 }
 
 // rescuer moves broken features back to the old version.
@@ -52,7 +56,7 @@ func (rs *rescuer) start(feature, why string) {
 		return
 	}
 	log.Printf("%s looks broken (%s), trying old", feature, why)
-	rs.active[feature] = &rescue{stage: trying, why: why}
+	rs.active[feature] = &rescue{stage: trying, why: why, until: time.Now().Add(tryTime)}
 }
 
 // wantsOld reports whether this visit should go to old.
@@ -64,46 +68,72 @@ func (rs *rescuer) wantsOld(feature, method string) bool {
 	case r == nil:
 		return false
 	case r.stage == trying:
-		return method == http.MethodGet || method == http.MethodHead // only looking, not saving
+		if method != http.MethodGet && method != http.MethodHead {
+			return false // it could save something, so it's not a test
+		}
+		r.turn++
+		return r.turn%2 == 0 // the other half stays on new
 	default:
 		return r.stage == holding
 	}
 }
 
-// result counts one visit that old answered, and decides after enough of them.
-func (rs *rescuer) result(feature string, status int) {
+// result counts one visit during a try. Both versions get visits at the same moment, so if
+// the cause is something they share, like the database, both fail and nothing moves.
+func (rs *rescuer) result(feature string, old bool, status int) {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
 	r := rs.active[feature]
 	if r == nil || r.stage != trying {
 		return
 	}
-	r.old.visits++
+	side := &r.now
+	if old {
+		side = &r.old
+		if status == http.StatusNotFound {
+			r.gone++
+		}
+	}
+	side.visits++
 	if status >= 500 {
-		r.old.errors++
+		side.errors++
 	}
-	if r.old.visits < tryVisits {
+	if r.now.visits < tryVisits || r.old.visits < tryVisits {
 		return
 	}
-	if r.old.errorRate() > bigJump {
-		log.Printf("%s fails on old too, so switching won't help", feature)
-		r.stage, r.until = resting, time.Now().Add(restTime)
-		return
+
+	switch {
+	case r.now.errorRate() <= bigJump:
+		log.Printf("%s works on new again, so nothing moves", feature)
+		delete(rs.active, feature)
+	case r.gone*2 >= r.old.visits: // a few are normal: people open wrong links
+		rs.rest(feature, r, "The last version doesn't have this page, so there's nothing to go back to")
+	case r.old.errorRate() > bigJump:
+		rs.rest(feature, r, "It fails on old too, so switching won't help")
+	default:
+		log.Printf("%s works on old, switching", feature)
+		r.stage = holding
+		rs.save()
 	}
-	log.Printf("%s works on old, switching", feature)
-	r.stage = holding
-	rs.save()
 }
 
-// stuck reports whether old failed too, so there's nothing left to try.
-func (rs *rescuer) stuck(feature string) bool {
+// rest leaves a feature on new for a while. The caller holds mu.
+func (rs *rescuer) rest(feature string, r *rescue, why string) {
+	log.Printf("%s stays on new: %s", feature, why)
+	r.stage, r.why, r.until = resting, why, time.Now().Add(restTime)
+}
+
+// stuck says why going back won't help a broken feature, or "" if that isn't so.
+func (rs *rescuer) stuck(feature string) string {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
-	r := rs.active[feature]
-	return r != nil && r.stage == resting
+	if r := rs.active[feature]; r != nil && r.stage == resting {
+		return r.why
+	}
+	return ""
 }
 
-// tick saves finished switches in the hub, and ends rests that are over.
+// tick saves finished switches in the hub, and ends tries and rests that took long enough.
 func (rs *rescuer) tick(now time.Time) {
 	toPin := map[string]string{}
 	rs.mu.Lock()
@@ -111,7 +141,7 @@ func (rs *rescuer) tick(now time.Time) {
 		switch {
 		case r.stage == holding:
 			toPin[name] = r.why
-		case r.stage == resting && now.After(r.until):
+		case now.After(r.until):
 			delete(rs.active, name)
 		}
 	}

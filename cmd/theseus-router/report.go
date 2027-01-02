@@ -15,18 +15,17 @@ import (
 func newReport(features routes.Map, visits, oldVisits *tracker, pins *pinList, rescues *rescuer, newApp, oldApp *version) api.RouterReport {
 	r := api.RouterReport{NewUp: newApp.up.Load(), OldUp: oldApp.up.Load()}
 	for _, name := range slices.Sorted(maps.Keys(features)) {
-		own, others := visits.totals(name)
+		own := visits.total(name)
 		trouble := ""
 		if pins.has(name) || (!r.NewUp && r.OldUp) {
-			// Compare with nobody: even if everything on old fails, a person has to know.
-			own, _ = oldVisits.totals(name)
-			if bad, why := judge(own, counts{}, normal); bad {
+			own = oldVisits.total(name)
+			if bad, why := judge(own, normal); bad {
 				trouble = why + " on old, and there's nowhere else to send people"
 			}
-		} else if bad, why := judge(own, others, normal); bad && features[name].Shared {
+		} else if bad, why := judge(own, normal); bad && features[name].Shared {
 			trouble = why + ". It's shared, so Theseus won't switch it"
-		} else if rescues.stuck(name) {
-			trouble = "It fails on old too, so switching won't help"
+		} else {
+			trouble = rescues.stuck(name)
 		}
 		r.Features = append(r.Features, api.FeatureReport{
 			Name:      name,

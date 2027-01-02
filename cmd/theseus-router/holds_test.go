@@ -24,9 +24,7 @@ func TestHoldSurvivesRestartUntilHubConfirms(t *testing.T) {
 
 	router.start("login", "still trying")
 	router.start("reports", "5 of 26 visits failed")
-	for range tryVisits {
-		router.result("reports", http.StatusOK)
-	}
+	compare(router, "reports", http.StatusInternalServerError, http.StatusOK)
 
 	// Restart before even the first attempt to contact the hub.
 	restarted := newRescuer(offline)
@@ -82,9 +80,7 @@ func TestHoldStillWorksWhenSaveFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	router.start("reports", "too many errors")
-	for range tryVisits {
-		router.result("reports", http.StatusOK)
-	}
+	compare(router, "reports", http.StatusInternalServerError, http.StatusOK)
 	if !router.wantsOld("reports", http.MethodPost) {
 		t.Fatal("a failed write should leave reports on old")
 	}
